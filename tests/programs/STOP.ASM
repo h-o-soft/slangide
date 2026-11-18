@@ -1,0 +1,9 @@
+; STOP() from inside a call.
+ INCLUDE "HEAD.inc"
+MAIN:
+ CALL SUBROUTINE
+ RET
+SUBROUTINE:
+ CALL STOP
+ RET
+ INCLUDE "TAIL.inc"

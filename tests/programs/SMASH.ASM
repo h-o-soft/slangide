@@ -1,0 +1,46 @@
+; Overwrites IDE pages through MMU5 (R7). PARAMS+0..3 = physical pages
+; (gate, resources, component, text), PARAMS+4 = bit mask of pages to smash,
+; PARAMS+5 = 1: first leave S1.TMP open with 20 bytes written.
+ INCLUDE "HEAD.inc"
+MAIN:
+ LD A,(PARAMS+5)
+ OR A
+ JR Z,SMASH_START
+ LD HL,SNAME
+ LD DE,0EH
+ CALL FOPEN
+ LD DE,SDATA
+ LD BC,20
+ CALL FWRITE
+SMASH_START:
+ LD A,(PARAMS+4)
+ LD C,A
+ LD HL,PARAMS
+ LD B,4
+SMASH_NEXT:
+ PUSH BC
+ PUSH HL
+ SRL C
+ LD A,C
+ LD (MASK),A
+ JR NC,SMASH_SKIP
+ LD E,(HL)
+ LD A,055H
+ CALL NR
+ LD HL,0A000H
+ LD DE,0A001H
+ LD BC,01FFFH
+ LD (HL),0EEH
+ LDIR
+SMASH_SKIP:
+ POP HL
+ POP BC
+ INC HL
+ LD A,(MASK)
+ LD C,A
+ DJNZ SMASH_NEXT
+ CALL STOP
+MASK: DB 0
+SNAME: DB "S1.TMP",0
+SDATA: DS 20,05AH
+ INCLUDE "TAIL.inc"

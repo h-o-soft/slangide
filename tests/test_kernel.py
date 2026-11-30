@@ -12,6 +12,15 @@ from pathlib import Path
 from harness import BUILD, NEX, USER_PAGES, Machine, build, crc16, program, setup
 
 FONT = build.font_bytes()
+# The text the kernel starts with (K_SAMPLE in src/zxn/kernel/SESSION.ASM):
+# its first line (the demo shows it as "Text: ..."), and where its word SLANG
+# is: tests write a marker there to see the text kept through a run.
+FIRST_LINE = "// SLANG IDE: EXTEND R runs this program,"
+MARK_AT = FIRST_LINE.index("SLANG")
+
+
+def marked(word):
+    return "Text: " + FIRST_LINE[:MARK_AT] + word + FIRST_LINE[MARK_AT + 5:]
 
 
 def setUpModule():
@@ -140,11 +149,11 @@ class ReturnTests(RunMachine):
                 self.assertEqual(info[0], reason)
                 self.assertEqual(info[1], 0, "no repair needed")
                 self.assertIn(f"Last run: {word}, files closed 0", self.screen())
-                self.assertIn("Text: 10 REM SLANG IDE P1 SAMPLE TEXT", self.screen())
+                self.assertIn("Text: " + FIRST_LINE, self.screen())
                 self.assert_ide_state()
                 gen, state, data = self.assert_newest_points_at_intact_autosave()
                 self.assertEqual(state, self.lay["STATE_CLEAN"])
-                self.assertTrue(data.startswith(b"10 REM SLANG IDE P1 SAMPLE TEXT\r"))
+                self.assertTrue(data.startswith(FIRST_LINE.encode() + b"\r\n"))
         self.assertEqual(self.user_byte(0xD000), 0, "STOP run cleared the END marker page")
 
     def test_r1_end_marker_and_reserved_area(self):
@@ -178,7 +187,7 @@ class ReturnTests(RunMachine):
         # recovery after a reset is the only way back (R6 path).
         self.boot()
         self._booted = True
-        self.set_text(7, b"MMU7!")
+        self.set_text(MARK_AT, b"MMU7!")
         self.put_program("MMU7")
         self.press("R")
         result = self.run_to(self.k("K_KEY_IDLE"), 5_000_000)
@@ -191,7 +200,7 @@ class ReturnTests(RunMachine):
         self.assertIn("Restored.", self.screen())
         self.press("A")
         self.wait_key()
-        self.assertIn("Text: 10 REM MMU7! IDE P1 SAMPLE TEXT", self.screen())
+        self.assertIn(marked("MMU7!"), self.screen())
 
     def test_copper_and_dma_are_stopped_before_restoring(self):
         sym = self.start("ENGINE")
@@ -252,7 +261,7 @@ class RecoveryTests(RunMachine):
     def hang_with_text(self, marker):
         self.boot()
         self._booted = True
-        self.set_text(7, marker)
+        self.set_text(MARK_AT, marker)
         sym = self.start("HANG")
         self.m.nx_run(3_000_000, 0)
         pc = self.m.nx_reg(0)
@@ -269,7 +278,7 @@ class RecoveryTests(RunMachine):
         self.assertIn("Restored.", self.screen())
         self.press("A")
         self.wait_key()
-        self.assertIn("Text: 10 REM HELLO IDE P1 SAMPLE TEXT", self.screen())
+        self.assertIn(marked("HELLO"), self.screen())
         self.assertEqual(self.newest()[1], self.lay["STATE_CLEAN"])
 
     def test_r6_declining_keeps_the_autosave(self):
@@ -280,9 +289,32 @@ class RecoveryTests(RunMachine):
         self.assertIn("Not restored. The autosave files are kept.", self.screen())
         self.press("A")
         self.wait_key()
-        self.assertIn("Text: 10 REM SLANG IDE P1 SAMPLE TEXT", self.screen())
+        self.assertIn("Text: " + FIRST_LINE, self.screen())
         self.assertEqual({p.name: p.read_bytes() for p in self.root.glob("AUTO*.SL")}, autosaves)
         self.assertEqual(self.newest()[1], self.lay["STATE_CLEAN"])
+
+    def test_r6_comma_alone_declines_as_symbol_n(self):
+        # the Next's , alone is SYMBOL + N to the kernel's key wait: N
+        self.hang_with_text(b"HELLO")
+        self.press_ext(",")
+        self.wait_key()
+        self.assertIn("Not restored. The autosave files are kept.", self.screen())
+
+    def test_r6_down_alone_leaves_the_question(self):
+        # DOWN alone is CAPS + 6: "6", neither Y nor N; Y after it restores
+        self.hang_with_text(b"HELLO")
+        self.ext_down("DOWN")
+        try:
+            self.assertEqual(self.run_to(self.k("K_KEY_GOT")), 3)
+            self.assertEqual(self.m.nx_reg(2) >> 8, ord("6"))          #
+        finally:
+            self.ext_up()
+        self.wait_key()
+        self.assertNotIn("Restored.", self.screen())
+        self.assertNotIn("Not restored.", self.screen())
+        self.press("Y")
+        self.wait_key()
+        self.assertIn("Restored.", self.screen())
 
     def write_record(self, slot, gen, state, auto, data):
         record = bytearray(32)
@@ -339,7 +371,7 @@ class RecoveryTests(RunMachine):
         self.assertIn("Restore failed. The autosave files are kept.", self.screen())
         self.press("A")
         self.wait_key()
-        self.assertIn("Text: 10 REM SLANG IDE P1 SAMPLE TEXT", self.screen())
+        self.assertIn("Text: " + FIRST_LINE, self.screen())
         self.assertEqual((self.root / "AUTO0.SL").read_bytes(), b"10 REM TAMPERED\r")
         # no valid record at all: no prompt
         for path in self.root.glob("SESS*"):
@@ -444,7 +476,7 @@ class RecoveryTests(RunMachine):
     def test_r9c_clean_record_failure(self):
         self.boot()
         self._booted = True
-        self.set_text(7, b"CLEAN")
+        self.set_text(MARK_AT, b"CLEAN")
         sym = self.start("END")
         self.assertEqual(self.run_to(sym["MAIN"]), 3)
         self.m.nx_fail_hook(0x9A, 1, 0)                      # the CLEAN record cannot be created
@@ -458,7 +490,7 @@ class RecoveryTests(RunMachine):
         self.wait_key()
         self.press("A")
         self.wait_key()
-        self.assertIn("Text: 10 REM CLEAN IDE P1 SAMPLE TEXT", self.screen())
+        self.assertIn(marked("CLEAN"), self.screen())
 
 
 class DamageTests(RunMachine):
@@ -466,7 +498,7 @@ class DamageTests(RunMachine):
         self.boot()
         self._booted = True
         if text:
-            self.set_text(7, text)
+            self.set_text(MARK_AT, text)
         pages = self.pages()
         gate = self.m.nx_peek(self.lay["KD_GATEPAGE"])
         params = bytes((gate, pages[self.lay["PG_RES"]], pages[self.lay["PG_DEMO"]],
@@ -491,7 +523,7 @@ class DamageTests(RunMachine):
         demo_code = self.syms["DEMO"]["OLD_SPEED"] - 0x8000
         self.assertEqual(self.phys_bytes(self.page("PG_DEMO"), 0, demo_code),
                          nex[self.lay["OFF_DEMO"]:self.lay["OFF_DEMO"] + demo_code])
-        self.assertIn("Text: 10 REM SMASH IDE P1 SAMPLE TEXT", self.screen())
+        self.assertIn(marked("SMASH"), self.screen())
         self.assertIn("GATE-RESTORED", self.text())
         self.assertIn("TEXT-RELOADED", "".join(self.screen()))   # the line wraps at 80
 

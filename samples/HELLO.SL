@@ -1,6 +1,6 @@
-// HELLO.SL - the first program.
-// EXTEND R runs it. EXTEND W writes HELLO.NEX, which starts from the
-// NextZXOS browser. The screen is 32 columns by 24 rows.
+// HELLO.SL - A simple first SLANG program.
+// Press EXTEND R to run it, or EXTEND W to write HELLO.NEX for the
+// NextZXOS browser. The text screen is 32 columns by 24 rows.
 VAR I;
 
 MAIN()
@@ -13,5 +13,5 @@ BEGIN
   END;
   LOCATE(0, 23);
   PRINT("PRESS A KEY");
-  I = INKEY(1);            // wait for a key (a NEX would end at once)
+  I = INKEY(1);            // wait for a key (otherwise a standalone NEX exits immediately)
 END;

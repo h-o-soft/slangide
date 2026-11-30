@@ -7,7 +7,8 @@ card (EXTEND S) and reading the file back.
 import re
 import unittest
 
-from harness import KEYS, Machine, setup
+from editor_common import LimitTests, LineEndsTests, SaveTests
+from harness import BUILD, KEYS, Machine, setup
 
 STEPS = 400_000_000
 
@@ -75,42 +76,8 @@ class Editor(Machine):
         self.wait_editor(STEPS)
 
 
-class E1LineEnds(Editor):
-    def test_styles_survive_editing(self):
-        for nl in (b"\r", b"\n", b"\r\n"):
-            with self.subTest(nl=nl):
-                self.power_on()
-                self.start(b"AB" + nl + b"CD" + nl + b"EF")
-                self.ed_keys("DOWN")                       # line 2, column 1
-                self.ed_type("X")
-                self.ed_keys("RIGHT")
-                self.ed_keys("RIGHT")
-                self.ed_keys("RIGHT")                      # over the line end: line 3
-                self.ed_keys("ENTER")                      # a new line in the same style
-                self.ed_type("Y")
-                self.assertEqual(self.status()["line"], 4)
-                self.assertEqual(self.save(), b"AB" + nl + b"XCD" + nl + nl + b"YEF")
-
-    def test_up_over_cr_lf(self):
-        self.start(b"AB\r\nCD\r\nEF")
-        self.ed_keys("DOWN")
-        self.ed_keys("DOWN")
-        self.ed_keys("UP")                                      # not between the CR and LF
-        self.ed_type("U")
-        self.assertEqual(self.save(), b"AB\r\nUCD\r\nEF")
-
-    def test_empty_and_no_last_line_end(self):
-        self.start(b"")
-        self.assertEqual(self.status(), {"line": 1, "col": 1, "len": 0, "dirty": False})
-        self.ed_type("MAIN")
-        self.ed_keys("ENTER")
-        self.ed_type("X")
-        self.assertEqual(self.save(), b"MAIN\r\nX")              # CR LF when the text has none
-        self.ed_keys("BREAK")
-        self.ed_keys("DELETE")
-        self.ed_keys("DELETE")                                  # X, then the CR LF as one
-        self.assertEqual(self.status()["line"], 1)
-        self.assertEqual(self.save(), b"MAIN")
+class E1LineEnds(LineEndsTests, Editor):
+    pass
 
 
 class Repeat(Editor):
@@ -136,6 +103,43 @@ class Repeat(Editor):
         self.assertEqual(self.save(), b"xxxxAB\r\nCD\r\nEF\r\n")
 
 
+class Redraw(Editor):
+    """The common editor: after a key only the cursor's rows are drawn
+    when they can be (E_REDRAW); the screen is the same as drawn whole."""
+
+    TEXT = b"".join(b"%02d PRINT \"A LINE OF THE TEXT\";\r\n" % i for i in range(40)) + \
+        b"40 " + b"X" * 120 + b"\r\n41 END\r\n"
+
+    def tiles(self):
+        return bytes(self.m.nx_phys(10, 0x800 + i) for i in range(2 * 80 * 24))
+
+    def test_the_same_as_drawing_everything(self):
+        # one start (the machine is not started again): each step's keys,
+        # the screen; then BREAK (no command: the screen drawn whole) and
+        # the screen again, the same
+        ed = self.syms["EDITOR"]
+        self.start(self.TEXT)
+        steps = ((["DOWN"] * 3 + ["RIGHT"] * 3, True), (["RIGHT"], True), (["a"], True),
+                 (["DELETE"], True), (["GRAPH"], True), (["UP"], True), (["DOWN"], True),
+                 (["EDIT"], True), (["EDIT"], True), (["DELETE"], False), (["ENTER"], False),
+                 (["DOWN"] * 22, True), (["UP"] * 3, True), (["DOWN"] * 20, True),
+                 (["EDIT"], True), (["a"], True))
+        for keys, rows_only in steps:
+            with self.subTest(keys=" ".join(keys)):
+                for key in keys:
+                    self.ed_keys(key)
+                self.assertEqual(self.run_to(ed["E_DRAW"], 5_000_000), 3)   # (right after the key)
+                redraw = self.m.nx_peek(ed["E_REDRAW"])
+                self.wait_editor()
+                mine = self.tiles()
+                self.ed_keys("BREAK")
+                self.assertEqual(self.run_to(ed["E_DRAW"], 5_000_000), 3)
+                self.assertEqual(self.m.nx_peek(ed["E_REDRAW"]), 0)
+                self.wait_editor()
+                self.assertEqual(redraw, 1 if rows_only else 0)
+                self.assertEqual(mine, self.tiles())
+
+
 class Harness(Editor):
     def test_other_components_at_editor_addresses_use_one_budget(self):
         # the demo spins on the address of E_KEY_IDLE: the helpers give up
@@ -151,43 +155,11 @@ class Harness(Editor):
             self.wait_key(100_000)
 
 
-class E2Limit(Editor):
-    def test_long_text_and_the_limit(self):
-        body = b"".join(b"// line %05d " % i + b"x" * 50 + b"\r\n" for i in range(1000))
-        text = body[:65000]
-        self.start(text)
-        self.assertEqual(self.status()["len"], 65000)
-        self.ed_keys("EDIT")                                    # to the line end (wanted column)
-        for _ in range(3):
-            self.ed_keys("PGDN")                                # 3 x 21 lines: the gap moves far
-        self.ed_type("Z")                                       # at the end of line 64
-        at = self.offset(text, 65) - 2
-        self.assertEqual(self.save(), text[:at] + b"Z" + text[at:])
-        # fill to the limit: the editor refuses the rest
-        self.cmd("G")
-        self.answer("1")
-        for _ in range(65534 - 65001):
-            self.ed_keys("a")
-        self.assertEqual(self.status()["len"], 65534)
-        self.ed_keys("ENTER")                                   # CR LF does not fit in one byte
-        self.assertIn("The text is full", self.message())
-        self.assertEqual((self.status()["len"], self.status()["line"]), (65534, 1))
-        self.ed_keys("a")
-        self.ed_keys("a")
-        self.assertIn("The text is full", self.message())
-        self.assertEqual(self.status()["len"], 65535)
-        self.ed_keys("ENTER")
-        self.assertEqual((self.status()["len"], self.status()["line"]), (65535, 1))
-
-    @staticmethod
-    def offset(text, line):
-        at = 0
-        for _ in range(line - 1):
-            at = text.index(b"\r\n", at) + 2
-        return at
+class E2Limit(LimitTests, Editor):
+    pass
 
 
-class E3Save(Editor):
+class E3Save(SaveTests, Editor):
     def test_failures_keep_the_original(self):
         original = b"ORIGINAL\r\n"
         # (hook, nth, mode, times): making the work file (all 10 names), the
@@ -211,80 +183,16 @@ class E3Save(Editor):
                 self.assertEqual(self.work_files(), [])
                 self.assertFalse(self.status()["dirty"])
 
-    def test_all_work_names_taken(self):
-        # ~SLC0..9.TMP all there: the save fails, all kept
-        mine = {f"~SLC{d}.TMP": f"MINE {d}".encode() for d in range(10)}
-        for name, data in mine.items():
-            (self.root / name).write_bytes(data)
-        self.start(b"OLD\r\n", "Y.SL")
-        self.ed_type("N")
-        self.cmd("S")
-        self.assertIn("Save failed", self.message())
-        self.assertEqual((self.root / "Y.SL").read_bytes(), b"OLD\r\n")
-        for name, data in mine.items():
-            self.assertEqual((self.root / name).read_bytes(), data, name)
-
-    def work_files(self):
-        return sorted(p.name for p in self.root.iterdir() if p.name.upper().startswith("~SL"))
-
-    def test_save_names(self):
-        # the work files are ~SLC0..9.TMP made new and the
-        # old file goes aside as a free ~SLB0..9.TMP: NAME.TMP / NAME.BAK of
-        # the user's are never touched, and such names can be saved
-        for name in ("SOURCE.TMP", "SOURCE.BAK", "X.TMP"):
-            with self.subTest(name=name):
-                self.power_on()
-                (self.root / "SOURCE.TMP").write_bytes(b"KEEP ME")
-                (self.root / "SOURCE.BAK").write_bytes(b"KEEP ME")
-                (self.root / name).write_bytes(b"OLD")
-                self.start(name.encode() + b"\r\n", name)
-                self.ed_type("Z")
-                self.cmd("S")
-                self.assertIn("Saved", self.message())
-                self.assertEqual((self.root / name).read_bytes(), b"Z" + name.encode() + b"\r\n")
-                for other in ("SOURCE.TMP", "SOURCE.BAK"):
-                    if other.upper() != name.upper():
-                        self.assertEqual((self.root / other).read_bytes(), b"KEEP ME")
-                self.assertEqual(self.work_files(), [])
-                for p in list(self.root.iterdir()):
-                    if p.name.upper() in ("SOURCE.TMP", "SOURCE.BAK", name.upper()):
-                        p.unlink()
-        # a ~SLC0.TMP / ~SLB0.TMP that is there is not touched: the next name
+    def test_the_longest_name(self):
+        # (the Next's names: long ones; the X1's are 8.3)
         self.power_on()
-        (self.root / "~SLC0.TMP").write_bytes(b"MINE")
-        (self.root / "~SLB0.TMP").write_bytes(b"MINE TOO")
-        self.start(b"OLD\r\n", "Y.SL")
-        self.ed_type("N")
-        self.cmd("S")
-        self.assertIn("Saved", self.message())
-        self.assertEqual((self.root / "Y.SL").read_bytes(), b"NOLD\r\n")
-        self.assertEqual(((self.root / "~SLC0.TMP").read_bytes(), (self.root / "~SLB0.TMP").read_bytes()),
-                         (b"MINE", b"MINE TOO"))
-        self.assertEqual(self.work_files(), ["~SLB0.TMP", "~SLC0.TMP"])
-        for p in self.root.glob("~SL*"):
-            p.unlink()
         # the longest name, without an extension: the TMP name still fits
-        self.power_on()
         self.start(b"LONG\r\n")
         self.cmd("A")
         self.answer("N" * 40)                                   # the prompt takes 34
         self.assertIn("Saved 6 bytes", self.message())
         self.assertEqual((self.root / ("N" * 34)).read_bytes(), b"LONG\r\n")
         self.assertFalse(list(self.root.glob("*.TMP")) + list(self.root.glob("*.BAK")))
-
-    def test_save_as_and_load(self):
-        self.start(b"ONE\r\n")
-        self.cmd("A")
-        self.answer("OTHER.SL")
-        self.wait_editor()
-        self.assertEqual((self.root / "OTHER.SL").read_bytes(), b"ONE\r\n")
-        self.assertTrue(self.screen()[22].startswith("OTHER.SL "))
-        (self.root / "THIRD.SL").write_bytes(b"THREE\r\n")
-        self.load("NOSUCH.SL")
-        self.assertIn("No such file", self.message())
-        self.ed_keys(":")                                       # (still in the filer)
-        self.answer("THIRD.SL")
-        self.assertIn("Loaded 7 bytes", self.message())
 
 
 PROGRAM = b"""VAR G;
@@ -371,6 +279,14 @@ class RunFolder(Editor):
 
 
 class E6LinesAndMap(Editor):
+    def test_a_text_named_as_the_map_is_not_compiled(self):
+        # the compiler would write SOURCE.MAP over it
+        text = PROGRAM.replace(b"\n", b"\r\n")
+        self.start(text, "SOURCE.MAP")
+        self.cmd("C")
+        self.assertIn("SOURCE.MAP is the compiler's map", self.message())
+        self.assertEqual((self.root / "SOURCE.MAP").read_bytes(), text)
+
     def test_line_address_and_map(self):
         self.start(PROGRAM.replace(b"\n", b"\r\n"))
         self.cmd("C")                                           # compile only
@@ -413,6 +329,42 @@ class E6LinesAndMap(Editor):
         self.status_after_key(length)
         self.assertEqual(self.m.nx_nextreg(0x68) & 0x80, 0x80)   # the console again
         self.assertEqual(self.m.nx_nextreg(0x6B) & 0x80, 0x80)
+
+
+class StartupExample(Editor):
+    def test_extend_r_runs_the_text_the_ide_starts_with(self):
+        # K_SAMPLE (src/zxn/kernel/SESSION.ASM) is the whole text at start,
+        # and EXTEND R runs it as it is: HELLO, SLANG!, then it waits for a
+        # key. The model's ROM is HALTs: stand-ins for the routines GETC
+        # calls; KEY_SCAN says no key (NZ) at first, then a key (Z).
+        from test_compiler import parse_map
+        from test_kernel import FIRST_LINE
+        syms = setup()["syms"]["KERNEL"]
+        image = (BUILD / "KERNEL.bin").read_bytes()
+        sample = image[syms["K_SAMPLE"] - 0x6000:syms["K_SAMPLE_END"] - 0x6000]
+        self.assertTrue(sample.startswith(FIRST_LINE.encode() + b"\r\n"))
+        self.start()
+        self.assertEqual(self.status(), {"line": 1, "col": 1, "len": len(sample), "dirty": False})
+        self.assertFalse((self.root / "SOURCE.SL").exists())             # (run from memory, unsaved)
+        for address, code in ((0x028E, b"\xF6\x01\xC9"),                # OR 1; RET (no key)
+                              (0x031E, b"\x3E\x61\x37\xC9"),           # LD A,'a'; SCF; RET
+                              (0x0333, b"\x3E\x61\xC9")):               # LD A,'a'; RET
+            for i, b in enumerate(code):
+                self.m.nx_rom_poke(address + i, b)
+        self.cmd("R")
+        self.assertEqual(self.run_to(self.lay["RT_LAUNCH"], STEPS), 3)
+        map_text = (self.root / "SOURCE.MAP").read_bytes().decode("latin-1")
+        self.m.nx_watch(parse_map(map_text)["P"]["PRT"][0])
+        self.assertNotEqual(self.run_to(self.lay["RT_RETURN"], 3_000_000), 3, "it did not wait for a key")
+        output = bytes(self.m.nx_watched(i) for i in range(self.m.nx_watch_len())).decode("latin-1")
+        self.assertEqual(output, "HELLO, SLANG!\rPRESS A KEY")       # (shown while it waits)
+        self.m.nx_rom_poke(0x028E, 0xAF)                                  # XOR A; RET (a key)
+        self.m.nx_rom_poke(0x028F, 0xC9)
+        self.assertEqual(self.run_to(self.lay["RT_RETURN"], STEPS), 3)
+        self.assertEqual(self.m.nx_watch_len(), len(output))              # nothing more after the key
+        self.m.nx_watch(65536)
+        self.assertEqual(self.message().strip(), "Run ended: END")
+        self.assertEqual(self.save(), sample)                            # (EXTEND S: SOURCE.SL)
 
 
 if __name__ == "__main__":

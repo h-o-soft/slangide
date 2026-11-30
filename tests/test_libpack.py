@@ -57,7 +57,7 @@ def piece(library, name):
 class L1WholeLibrary(unittest.TestCase):
     def test_every_fragment_is_packed(self):
         library, slb = full()
-        self.assertEqual(len(library.fragments), 217)                  # #MODULE: + ZXN_MODULE; NEX: + SLANGINIT__NEX, STOP__NEX, __IYCHK__NEX; __NOROM: + PRT__NOROM, GETC__NOROM, ZXN_NOROM_ISR, ZXN_FONT, ZXN_KEYMAP; __LOWRAM: + the IDE's SLANGINIT__LOWRAM, slang's ZXN_LOWRAM_RST8, SLANGINIT__NEX__LOWRAM, __LOWRAMON, __START, __NEXSTART
+        self.assertEqual(len(library.fragments), 225)                  # PRINT scrolling, line input: + ZXN_SCROLL, ZXN_PUTATR, ZXN_GETLINE; + SPR_UPDATE, SPR_STATUS, MOUSE, CLS, BORDER; #MODULE: + ZXN_MODULE; NEX: + SLANGINIT__NEX, STOP__NEX, __IYCHK__NEX; __NOROM: + PRT__NOROM, GETC__NOROM, ZXN_NOROM_ISR, ZXN_FONT, ZXN_KEYMAP; __LOWRAM: + the IDE's SLANGINIT__LOWRAM, slang's ZXN_LOWRAM_RST8, SLANGINIT__NEX__LOWRAM, __LOWRAMON, __START, __NEXSTART
         self.assertEqual(slb.npieces, len(library.pieces))
         in_blocks = [f for b in library.blocks for f in b.fragments]
         self.assertCountEqual(in_blocks, library.fragments)
@@ -75,12 +75,20 @@ class L1WholeLibrary(unittest.TestCase):
         self.assertIn(piece(library, "OPEQHL").index, piece(library, "NOTHL").deps)
 
     def test_name_table_round_trip(self):
+        # the entries and the data labels; a code label that is
+        # no entry is not in the SLB
         library, slb = full()
+        kept = 0
         for name, (index, offset, fragment) in library.names.items():
             entry = slb.lookup(name)
+            if fragment is None and name.upper() not in library.data:
+                self.assertIsNone(entry, name)
+                continue
+            kept += 1
             self.assertIsNotNone(entry, name)
             self.assertEqual(entry[:2], (index, offset), name)
             self.assertEqual(bool(entry[2] & libpack.FLAG_ENTRY), fragment is not None, name)
+        self.assertEqual(slb.nentries, kept)
         self.assertIsNone(slb.lookup("NO_SUCH_NAME"))
 
     def test_slb_pieces_match(self):
@@ -91,6 +99,92 @@ class L1WholeLibrary(unittest.TestCase):
             self.assertEqual(list(read["relocs"]), p.relocs)
             self.assertEqual(set(read["deps"]), p.deps)
 
+
+class RuntimeRevision(unittest.TestCase):
+    def test_older_runtime_stops_the_build(self):
+        # the configured runtime has what the samples need; a runtime without
+        # one of them (as before SLANG-compiler da649ac) is refused
+        runtime = libpack.runtime_dir()
+        build.check_zxn_runtime(runtime)
+        for file, name in build.ZXN_RUNTIME_NEEDS.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory(prefix="runtime-") as temp:
+                for other in build.ZXN_RUNTIME_NEEDS:
+                    shutil.copy(runtime / other, temp)
+                path = Path(temp) / file
+                path.write_text(path.read_text(encoding="utf-8").replace(f"; @name {name}\n", "; @name OLD\n"),
+                                encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, f"no {name}: the runtime is older"):
+                    build.check_zxn_runtime(temp)
+
+
+    def test_x1_runtime_before_the_fopen_fix_stops_the_build(self):
+        # FOPEN puts FCB+14-15 to 0 (SLANG-compiler 768821d). The FOPEN the X1
+        # pack takes must hold the clears; one without them (as before it) is
+        # refused by the X1 build itself (tools/dist.py's too) before anything
+        # is written
+        runtime = libpack.runtime_dir()
+        build.check_x1_runtime(runtime)
+        text = (runtime / "liblsx_file.asm").read_text(encoding="utf-8")
+        end = r"[ \t]*(?:;[^\n]*)?\n"      # (spaces and a comment, as the guard reads them)
+        ld0, inc = r"[ \t]*LD[ \t]*\(HL\)[ \t]*,[ \t]*0" + end, r"[ \t]*INC[ \t]+HL" + end
+        found = list(re.finditer(ld0 + "(" + inc + inc + ld0 + inc + ld0 + ")", text, re.I))
+        self.assertEqual(len(found), 1)
+        clears = found[0].group(1)
+        old = text.replace(clears, "", 1)
+        spaced = "  INC  HL\nINC HL ; +14\nLD (HL) , 0\n\tINC HL\nLD  (HL),  0\n"
+        cases = {   # name: (liblsx_file.asm, a later file's tail, refused)
+            "old": (old, "", True),
+            "spaces": (text.replace(clears, spaced, 1), "", False),
+            "in an #if not taken": (text.replace(clears, "#if exists NO_SUCH_NAME_X1\n" + clears + "#endif\n", 1),
+                                    "", True),
+            "in an unused macro": (text.replace(clears, "CLEARS14 MACRO\n" + clears + "ENDM\n", 1), "", True),
+            "in the next fragment": (old.replace("; @name FCLOSE\n", "  ; @name FCLOSE\n" + clears, 1), "", True),
+            "a later file's FOPEN": (text, "\n; @name FOPEN\nRET\n", True),
+        }
+        self.assertIn("; @name FCLOSE\n", text)
+        later = libpack.ENV_FILES["x1"][-1]
+        for case, (body, tail, refused) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="runtime-") as temp:
+                copy = Path(temp) / "runtime"
+                shutil.copytree(runtime, copy)
+                (copy / "liblsx_file.asm").write_text(body, encoding="utf-8")
+                (copy / later).write_text((copy / later).read_text(encoding="utf-8") + tail, encoding="utf-8")
+                if not refused:
+                    build.check_x1_runtime(copy)
+                    continue
+                out = Path(temp) / "out"
+                with self.assertRaisesRegex(ValueError, "FOPEN leaves FCB\\+14-15: the runtime is older"):
+                    build.build_x1("no-assembler", out, runtime=copy)
+                self.assertFalse(out.exists())
+
+    def test_x1_runtime_before_the_getky_fix_stops_the_build(self):
+        # INKEY(0)'s first call keeps the read of the key held on LSX-Dodgers
+        # 1.63 as on 1.62c (SLANG-compiler d0dd95c: its version's low byte
+        # AND 0FEH before CP 62H). A runtime without it (1.63: a key held
+        # comes once) is refused by the X1 build before anything is written
+        runtime = libpack.runtime_dir()
+        build.check_x1_runtime(runtime)
+        text = (runtime / "liblsx_base.asm").read_text(encoding="utf-8")
+        found = list(re.finditer(r"^[ \t]*AND[ \t]+\$FE[ \t]*(?:;[^\n]*)?\n(?=[ \t]*CP[ \t]+\$62\b)", text, re.M | re.I))
+        self.assertEqual(len(found), 1)
+        cases = {   # name: (liblsx_base.asm, refused)
+            "old": (text.replace(found[0].group(0), "", 1), True),
+            "spaces": (text.replace(found[0].group(0), "  and  $fe\n", 1), False),
+            "in an #if not taken": (text.replace(found[0].group(0), "#if exists NO_SUCH_NAME_X1\n"
+                                                 + found[0].group(0) + "#endif\n", 1), True),
+        }
+        for case, (body, refused) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="runtime-") as temp:
+                copy = Path(temp) / "runtime"
+                shutil.copytree(runtime, copy)
+                (copy / "liblsx_base.asm").write_text(body, encoding="utf-8")
+                if not refused:
+                    build.check_x1_runtime(copy)
+                    continue
+                out = Path(temp) / "out"
+                with self.assertRaisesRegex(ValueError, "INKEY\\(0\\) reads a key held on LSX-Dodgers 1.62c only"):
+                    build.build_x1("no-assembler", out, runtime=copy)
+                self.assertFalse(out.exists())
 
 class L2HandChecked(unittest.TestCase):
     def test_relocations_of_a_small_fragment(self):
@@ -440,6 +534,681 @@ class L6SlangHome(unittest.TestCase):
                                   "print(harness.SLANG_HOME, harness.SLANGC, sep='\\n')"],
                                  {"SLANG_HOME": os.path.relpath(SLANG_HOME, ROOT), "SLANGC": "x/slangc"})
         self.assertEqual(result.stdout.split(), [str(SLANG_HOME), str(ROOT / "x/slangc")], result.stderr)
+
+
+class L7Conditions(unittest.TestCase):
+    def test_a_name_both_branches_define(self):
+        # #IF / #ELSE both define X: a later #IF sees the
+        # taken branch's X, not the one written last
+        source = """; @name FIRST
+#IF ENV_TYPE == 1
+X EQU 1
+#ELSE
+X EQU 2
+#ENDIF
+RET
+; @name SECOND
+#IF X == 1
+LD A,1
+#ELSE
+LD A,2
+#ENDIF
+RET
+"""
+        with tempfile.TemporaryDirectory(prefix="libpack-if-") as temp:
+            (Path(temp) / "T.ASM").write_text(source, encoding="utf-8")
+            for env, want in (({"ENV_TYPE": 1}, "LD A,1"), ({"ENV_TYPE": 2}, "LD A,2")):
+                with self.subTest(env=env):
+                    fragments = libpack.load_library(Path(temp), ("T.ASM",), None, env)
+                    second = next(f for f in fragments if f.name == "SECOND")
+                    self.assertEqual([l.strip() for l in second.code if l.strip()], [want, "RET"])
+
+
+    def test_if_exists_and_a_later_condition(self):
+        # "#if exists" decides which X a later #IF sees, as it
+        # decides the code
+        source = """; @name Y
+RET
+; @name FIRST
+#if exists Y
+X EQU 1
+#else
+X EQU 2
+#endif
+RET
+; @name SECOND
+#IF X == 1
+LD A,1
+#ELSE
+LD A,2
+#ENDIF
+RET
+"""
+        with tempfile.TemporaryDirectory(prefix="libpack-if-") as temp:
+            (Path(temp) / "T.ASM").write_text(source, encoding="utf-8")
+            fragments = libpack.load_library(Path(temp), ("T.ASM",), None, {"ENV_TYPE": 1})
+            second = next(f for f in fragments if f.name == "SECOND")
+            self.assertEqual([l.strip() for l in second.code if l.strip()], ["LD A,1", "RET"])
+
+    def test_what_falls_into_a_left_out_fragment_is_left_out(self):
+        # A runs on into B; B goes (ALIGN 3: not a power of 2): A goes too, not
+        # on into C
+        source = "; @name A\nLD A,1\n; @name B\nALIGN 3\nRET\n; @name C\nRET\n"
+        with tempfile.TemporaryDirectory(prefix="libpack-fall-") as temp:
+            (Path(temp) / "T.ASM").write_text(source, encoding="utf-8")
+            bad = libpack.broken_fragments(libpack.load_library(Path(temp), ("T.ASM",), None, {}))
+        self.assertEqual(sorted(bad), ["A", "B"])
+        self.assertEqual(bad["A"], "falls into B")
+
+
+    def pack_text(self, source):
+        """SOURCE as an env's runtime file, through pack() -> the library."""
+        with tempfile.TemporaryDirectory(prefix="libpack-env-") as temp:
+            (Path(temp) / "T.ASM").write_text(source, encoding="utf-8")
+            return libpack.pack(Path(temp), None, ("T.ASM",), None, env={"ENV_TYPE": 1})
+
+    def test_an_equ_of_a_work(self):
+        # (SOROBAN's SORO_HEIHOUKON EQU SORO_VAR_Y): the uses of
+        # NAME EQU W [+ n] are W [+ n]; the linker fills them as W's
+        library = self.pack_text("; @name U1\n; @works W0:2,W:8\nAW EQU W\nBW EQU W+2\n"
+                                 "LD HL,AW\nLD DE,BW+1\nLD (AW),HL\nLD HL,AW+8-1\nLD BC,(BW)\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        code, place, works, _, _ = libpack.link(slb, ["U1"], 0x8000, 0xC000, {}, {})
+        w = next(v for k, v in works.items() if k.upper() == "W")
+        at = place[0] - 0x8000
+        word = lambda i: code[at + i] | code[at + i + 1] << 8
+        self.assertEqual((code[at], word(1)), (0x21, w))                  # LD HL,AW
+        self.assertEqual((code[at + 3], word(4)), (0x11, w + 3))          # LD DE,BW+1
+        self.assertEqual((code[at + 6], word(7)), (0x22, w))              # LD (A),HL
+        self.assertEqual((code[at + 9], word(10)), (0x21, w + 7))         # LD HL,A+8-1
+        self.assertEqual(code[at + 12:at + 14], b"\xED\x4B")             # LD BC,(B)
+        self.assertEqual(word(14), w + 2)
+        for name in ("AW", "BW"):
+            self.assertNotIn(name, library.names)
+
+    def test_an_equ_of_a_work_plus_a_number_not_added(self):
+        # B EQU W+2 where B is not just added to (B*2): the fragment is left out
+        # (and a caller of it, before the rest is packed)
+        library = self.pack_text("; @name U0\nRET\n; @name U1\n; @works W:8\nBW EQU W+2\nLD HL,BW*2\nRET\n"
+                                 "; @name U2\n; @calls U1\nCALL U1\nRET\n")
+        self.assertIn("U0", library.names)
+        self.assertNotIn("U1", library.names)
+        self.assertNotIn("U2", library.names)
+        # #if exists of an alias (read before the EQU goes); an
+        # alias used by @init_code only
+        library = self.pack_text("; @name U0\nRET\n; @name U1\n; @works W:8\nAW EQU W\nLD HL,AW\nRET\n"
+                                 "; @name U2\n#if exists AW\nLD A,1\n#endif\nRET\n")
+        for name in ("U0", "U1", "U2"):
+            self.assertIn(name, library.names)
+        library = self.pack_text("; @name U0\nRET\n; @name U1\n; @works W:8\n; @init_code\nLD HL,AW\nRET\n"
+                                 "; @end_init\nAW EQU W\nRET\n")
+        self.assertIn("U1", library.names)
+        # an alias named as a register (LD A,1 is the register)
+        library = self.pack_text("; @name U0\nRET\n; @name U1\n; @works W:8\nA EQU W\nLD HL,A\nLD A,1\nRET\n")
+        self.assertIn("U0", library.names)
+        self.assertNotIn("U1", library.names)
+
+    def test_names_the_slb_keeps(self):
+        # entries (and @alias), data labels (DB DW DS on the line
+        # or the next instruction's line); not the other code labels
+        library = self.pack_text("; @name U1\n; @alias Q1\nLD HL,BUF\nCALL INNER\nRET\nINNER:\nNOP\n"
+                                 ".loc:\nRET\nBUF:\nDS 4\nTBL: DW BUF\nMSG:\n.x:\nDB 1\n"
+                                 "CODE2:\nLD A,(BUF)\nRET\nK EQU 5\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        for name in ("U1", "Q1", "BUF", "TBL", "MSG"):
+            self.assertIsNotNone(slb.lookup(name), name)
+        for name in ("INNER", "CODE2"):
+            self.assertIn(name, library.names)
+            self.assertIsNone(slb.lookup(name), name)
+        self.assertIsNone(slb.lookup("K"))
+        self.assertEqual(slb.lookup("BUF")[:2], library.names["BUF"][:2])
+
+    def test_align_in_a_piece(self):
+        # ALIGN inside a piece (after data, before a label it
+        # refers to): the piece starts at a multiple of its largest ALIGN, the
+        # padding is kept from its start, its label and words follow it
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 "; @name U2\nLD HL,TBL\nRET\nALIGN 256\nTBL:\nDB 1,2\nALIGN 4\nTB2:\nDW TB2\nRET\n"
+                                 "; @name U3\n; @works BIG:300\n; @works_align 256\nLD HL,BIG\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        self.assertEqual(slb.piece(1)["align"], 256)
+        code, place, works, _, _ = libpack.link(slb, ["U1", "U2", "U3"], 0x8001, 0xC001, {}, {})
+        self.assertEqual(place[1] % 256, 0)
+        self.assertGreater(place[1], place[0])
+        p2 = code[place[1] - 0x8001:]
+        tbl = place[1] + 256
+        self.assertEqual(p2[0:3], bytes((0x21, tbl & 255, tbl >> 8)))       # LD HL,TBL
+        self.assertEqual(p2[256:258], b"\x01\x02")
+        self.assertEqual(p2[260:262], bytes(((tbl + 4) & 255, (tbl + 4) >> 8)))   # DW TB2
+        self.assertEqual(set(code[place[0] - 0x8001 + 3:place[1] - 0x8001]), {0})   # the gap: 0
+        self.assertEqual(works["BIG"] % 256, 0)
+        self.assertEqual(slb.work(0)[2], 256)
+
+    def test_high_byte_of_an_own_label(self):
+        # LD H,TBL/256 and HIGH TBL in a piece: the linker writes the
+        # high byte of where its label is (kind 6)
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 "; @name U2\nLD H,TBL/256\nLD D,HIGH TBL\nLD E,LOW TB2\nLD L,A\nLD A,(HL)\nRET\n"
+                                 "ALIGN 256\nTBL:\nDB 5,6\nTB2:\nDB 7\nDB TB2+2\n"
+                                 "; @name U3\nLD DE,U2+SIX*2\nRET\nSIX EQU 6\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        code, place, _, _, _ = libpack.link(slb, ["U1", "U2", "U3"], 0x80F0, 0xC000, {}, {})
+        tbl = place[1] + 256
+        at = place[1] - 0x80F0
+        self.assertEqual((code[at + 1], code[at + 3], code[at + 5]), (tbl >> 8, tbl >> 8, (tbl + 2) & 255))
+        p3 = place[2] - 0x80F0                                   # (SYM + EQU*2: a word)
+        self.assertEqual(code[p3 + 1] | code[p3 + 2] << 8, place[1] + 12)
+        self.assertEqual(code[tbl - 0x80F0:tbl - 0x80F0 + 2], b"\x05\x06")
+        self.assertEqual(code[tbl - 0x80F0 + 3], (tbl + 4) & 255)            # (DB TB2+2)
+        self.assertIn(6, [k for _, k, _, _ in slb.piece(1)["externs"]])
+
+    def test_two_high_bytes_of_an_own_label(self):
+        # STICK's mark, $0101 * (((.L >> 8) + $80) & $FF): both
+        # bytes the high byte of the local label + 8000H (kind 6, twice)
+        mark = "$0101 * (((.MARK >> 8) + $80) & $FF)"
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 f"; @name U2\nLD A,2\n.MARK\nLD DE,{mark}\nLD HL,{mark}\nRET\n"
+                                 "; @name U3\n.MARK\nRET\nDW $0101 * (((.MARK >> 8) + 3) & $FF)\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        self.assertEqual([k for _, k, _, _ in slb.piece(1)["externs"]].count(6), 4)
+        for at in (0x7EF0, 0x80F0, 0xBFFE):                       # (label + 8000H past FFFFH too)
+            with self.subTest(at=hex(at)):
+                code, place, _, _, _ = libpack.link(slb, ["U1", "U2", "U3"], at, 0xC000, {}, {})
+                p2, p3 = place[1] - at, place[2] - at
+                want = ((place[1] + 2) >> 8) + 0x80 & 0xFF
+                self.assertEqual(code[p2:p2 + 9], bytes((0x3E, 2, 0x11, want, want, 0x21, want, want, 0xC9)))
+                self.assertEqual(code[p3 + 1:p3 + 3], bytes(((place[2] >> 8) + 3 & 0xFF,) * 2))
+
+    def test_two_high_bytes_of_a_label_in_the_next_piece(self):
+        # U2 falls into U3 (one block, two pieces);
+        # U2's mark names U3's label: kind 6 to U3, added its place + 8000H
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 "; @name U2\nLD DE,$0101 * (((U3T >> 8) + $80) & $FF)\n"
+                                 "; @name U3\nNOP\nU3T:\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        highs = [(t, a) for _, k, t, a in slb.piece(1)["externs"] if k == 6]
+        self.assertEqual(highs, [(2, 0x8001)] * 2)
+        code, place, _, _, _ = libpack.link(slb, ["U1", "U2", "U3"], 0x80FE, 0xC000, {}, {})
+        want = ((place[2] + 1) >> 8) + 0x80 & 0xFF
+        self.assertEqual(code[place[1] - 0x80FE + 1:place[1] - 0x80FE + 3], bytes((want, want)))
+
+    def test_two_high_bytes_of_a_label_at_an_end(self):
+        # the label's piece is the one that defines it: at the
+        # end of a block (no byte there), at the end of a piece that falls
+        # into the next
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 "; @name U2\nLD DE,$0101 * (((U2E >> 8) + $80) & $FF)\nRET\nU2E:\n"
+                                 "; @name U3\nLD DE,$0101 * (((U3E >> 8) + 1) & $FF)\nU3E:\n"
+                                 "; @name U4\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        self.assertEqual([(t, a) for _, k, t, a in slb.piece(1)["externs"] if k == 6], [(0xFFFF, 0x8004)] * 2)
+        self.assertEqual([(t, a) for _, k, t, a in slb.piece(2)["externs"] if k == 6], [(0xFFFF, 0x0103)] * 2)
+        code, place, _, _, _ = libpack.link(slb, ["U1", "U2", "U3"], 0x80FB, 0xC000, {}, {})
+        p2, p3 = place[1] - 0x80FB, place[2] - 0x80FB
+        self.assertEqual(code[p2 + 1:p2 + 3], bytes((((place[1] + 4) >> 8) + 0x80 & 0xFF,) * 2))
+        self.assertEqual(code[p3 + 1:p3 + 3], bytes((((place[2] + 3) >> 8) + 1 & 0xFF,) * 2))
+
+    def test_two_high_bytes_of_a_variants_entry(self):
+        # c * 256 is not a place inside the piece: a variant's
+        # entry may be named (with the variant and without)
+        library = small({"t.asm": "; @name FUNG\n; @calls FUNF\nLD DE,$0101 * (((FUNF >> 8) + $80) & $FF)\n"
+                                  "; @name FUNF\nRET\n",
+                         "n.asm": "; @name FUNF__NOROM\nLD A,1\nRET\n"})
+        self.assertEqual(len(library.variants), 1)
+        slb = libpack.Slb(libpack.write_slb(library))
+        funf = library.names["FUNF"][0]
+        for norom in (0, 1):
+            with self.subTest(norom=norom):
+                code, place, _, _, _ = libpack.link(slb, ["FUNG"], 0x80F0, 0xD000, {}, {}, variants=norom)
+                at = place[library.names["FUNG"][0]] - 0x80F0
+                self.assertEqual(code[at + 1:at + 3], bytes(((place[funf] >> 8) + 0x80 & 0xFF,) * 2))
+                f = place[funf] - 0x80F0                                  # (the variant
+                self.assertEqual(code[f:f + 3] if norom else code[f:f + 1],  #  is the one placed)
+                                 b"\x3E\x01\xC9" if norom else b"\xC9")
+
+    def test_two_high_bytes_only_in_that_form(self):
+        # anything else stays refused
+        library = self.pack_text("; @name U0\nRET\n; @name U1\nMARK EQU U2\nLD DE,$0101 * (((MARK >> 8) + 1) & $FF)\n"
+                                 "; @name U2\nRET\n")                       # (an EQU alias)
+        self.assertNotIn("U1", library.names)
+        for mark in ("$0102 * (((.MARK >> 8) + $80) & $FF)", "$0101 * (((.MARK >> 8) + $80) & $7F)",
+                     "$0101 * (((.MARK >> 7) + $80) & $FF)", "$0101 * (((.MARK >> 8) + $80) & $FF) + 1",
+                     "$0101 * (((.MARK >> 8) + FOO) & $FF)"):
+            with self.subTest(mark=mark):                           # (an env's pack leaves it out)
+                library = self.pack_text(f"; @name U0\nRET\n; @name U1\n.MARK\nLD DE,{mark}\nRET\nFOO EQU 1\n")
+                self.assertIn("U0", library.names)
+                self.assertNotIn("U1", library.names)
+
+    def test_align_in_an_init_code(self):
+        # an @init_code with ALIGN: its own piece is aligned
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 "; @name U2\n; @init_code\nJR .GO\nALIGN 16\n.IT\nDB 9\n.GO\nLD HL,.IT\nRET\n"
+                                 "; @end_init\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        init = slb.piece(1)["init"]
+        self.assertEqual(slb.piece(init)["align"], 16)
+        code, place, _, inits, _ = libpack.link(slb, ["U1", "U2"], 0x8001, 0xC000, {}, {})
+        self.assertEqual(place[init] % 16, 0)
+        at = place[init] - 0x8001
+        self.assertEqual(code[at + 16], 9)
+        self.assertEqual(code[at + 18] | code[at + 19] << 8, place[init] + 16)
+
+    def test_works_align_not_a_power_of_2(self):
+        with self.assertRaisesRegex(libpack.PackError, "works_align 3"):
+            self.pack_text("; @name U1\n; @works BUF:4\n; @works_align 3\nLD HL,BUF\nRET\n")
+
+    def test_macro_in_the_branch_taken(self):
+        # a MACRO defined in both branches of #IF: the taken one
+        source = ("; @name U1\n#IF ENV_TYPE == 1\nPUT MACRO\nLD A,1\nENDM\n#ELSE\nPUT MACRO\nLD A,2\nENDM\n"
+                  "#ENDIF\nPUT\nRET\n")
+        for env, byte in ((1, 1), (2, 2)):
+            with self.subTest(env=env):
+                with tempfile.TemporaryDirectory(prefix="libpack-env-") as temp:
+                    (Path(temp) / "T.ASM").write_text(source, encoding="utf-8")
+                    library = libpack.pack(Path(temp), None, ("T.ASM",), None, env={"ENV_TYPE": env})
+                slb = libpack.Slb(libpack.write_slb(library))
+                self.assertEqual(slb.piece(0)["code"][:2], bytes((0x3E, byte)))
+
+    def test_low_and_high_side_by_side(self):
+        # DB LOW T, DB HIGH T move like a word: two bytes still
+        library = self.pack_text("; @name U1\nLD A,1\nRET\n"
+                                 "; @name U2\nLD HL,PTR\nRET\nPTR:\nDB LOW T\nDB HIGH T\nT:\nDB 3\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        code, place, _, _, _ = libpack.link(slb, ["U1", "U2"], 0x8123, 0xC000, {}, {})
+        at = place[1] - 0x8123
+        self.assertEqual(code[at + 4] | code[at + 5] << 8, place[1] + 6)
+
+    def test_a_jr_over_an_aligned_piece(self):
+        # U1 JRs to U3 (one block, U2 in between: its own); U2
+        # aligned would move U3: refused
+        with self.assertRaisesRegex(libpack.PackError, "JR over an aligned piece"):
+            self.pack_text("; @name U1\nJR U3\n; @name U2\nALIGN 256\nRET\n; @name U3\nRET\n")
+
+    def test_an_init_with_align_after_a_fallthrough(self):
+        # U1 falls into U2; only U2's @init_code has ALIGN: both
+        # bodies stay (in a row), the init piece is aligned on its own
+        library = self.pack_text("; @name U1\nLD A,1\n; @name U2\n; @init_code\nJR .GO\nALIGN 16\n.T\nDB 1\n"
+                                 ".GO\nRET\n; @end_init\nRET\n")
+        self.assertEqual(sorted(f.name for f in library.fragments), ["U1", "U2"])
+        slb = libpack.Slb(libpack.write_slb(library))
+        code, place, _, _, _ = libpack.link(slb, ["U1"], 0x8001, 0xC000, {}, {})
+        self.assertEqual(place[1], place[0] + 2)
+        self.assertEqual(place[slb.piece(1)["init"]] % 16, 0)
+
+    def test_align_at_the_end_is_not_a_fallthrough(self):
+        # RET then ALIGN, the last fragment of its file
+        library = self.pack_text("; @name U1\nLD A,1\nRET\nALIGN 16\n")
+        self.assertEqual([f.name for f in library.fragments], ["U1"])
+
+    def test_a_jr_over_an_aligned_variant(self):
+        # U2 itself has no ALIGN, its __NOROM variant does: the
+        # JR from U1 to U3 over it is refused too
+        with self.assertRaisesRegex(libpack.PackError, "JR over an aligned piece"):
+            self.pack_text("; @name U1\nJR U3\n; @name U2\nRET\n; @name U2__NOROM\nALIGN 256\nRET\n"
+                           "; @name U3\nRET\n")
+
+    def test_align_after_code_that_runs_on(self):
+        # LD A,1 then ALIGN: it still runs into U2
+        library = self.pack_text("; @name U1\nLD A,1\nALIGN 16\n; @name U2\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        self.assertIn(1, slb.piece(0)["deps"])
+
+    def test_an_aligned_variant_fallen_into(self):
+        # U1 falls into U2; U2__NOROM is aligned: refused
+        with self.assertRaisesRegex(libpack.PackError, "inside a block"):
+            self.pack_text("; @name U1\nLD A,1\n; @name U2\nRET\n; @name U2__NOROM\nALIGN 16\nRET\n")
+
+    def test_a_byte_into_a_replaced_piece(self):
+        # LOW (U2+1) where U2 has a variant (its record may be
+        # shorter): refused, as a word into it is
+        with self.assertRaisesRegex(libpack.PackError, "points inside U2"):
+            self.pack_text("; @name U1\nLD A,(T)\nJR U2\nT:\nDB U2+1\n; @name U2\nNOP\nRET\n"
+                           "; @name U2__NOROM\nRET\n")
+
+    def test_a_label_in_a_macro(self):
+        # a label in a MACRO: refused (#if exists would see it
+        # whether the MACRO is used or not)
+        with self.assertRaisesRegex(libpack.PackError, "a label in MACRO"):
+            self.pack_text("; @name U1\nPUT MACRO\nINS:\nNOP\nENDM\nRET\n")
+
+    def test_align_inside_a_block_is_left_out(self):
+        # a piece fallen into (or reached by a JR) is placed right after the
+        # one before: it cannot have a gap, so its ALIGN is refused
+        library = self.pack_text("; @name QA\nLD A,1\n; @name QB\nALIGN 16\nRET\n; @name QC\nRET\n")
+        self.assertEqual(sorted(f.name for f in library.fragments), ["QC"])
+
+    def test_what_uses_a_left_out_fragment_is_left_out(self):
+        # U2 goes (ALIGN 3); U1 calls it without @calls, U3
+        # asks "#if exists U2": both go too, and the pack is made
+        library = self.pack_text("; @name U1\nCALL U2\nRET\n; @name U2\nALIGN 3\nRET\n"
+                                 "; @name U3\n#if exists U2\nJP U2\n#else\nRET\n#endif\n"
+                                 "; @name U4\nRET\n")
+        self.assertEqual(sorted(f.name for f in library.fragments), ["U4"])
+
+    def test_a_label_in_a_branch_not_taken_does_not_exist(self):
+        # LBL is only in #IF 0: "#if exists LBL" takes its #else
+        library = self.pack_text("; @name U1\n#IF 0\nLBL:\n#ENDIF\nRET\n"
+                                 "; @name U2\n#if exists LBL\nLD A,1\n#else\nLD A,2\n#endif\nRET\n")
+        b = next(f for f in library.fragments if f.name == "U2")
+        self.assertEqual([l.strip() for l in b.code if l.strip()], ["LD A,2", "RET"])
+        self.assertEqual(b.exists, [])
+
+
+    def test_a_long_chain_of_labels_settles(self):
+        # L0 is only in #IF 0, each Ln only if L(n-1) exists:
+        # none of them is there, however long the chain
+        source = "; @name Q0\n#IF 0\nL0:\n#ENDIF\nRET\n" + "".join(
+            f"; @name Q{i}\n#if exists L{i - 1}\nL{i}:\n#endif\nRET\n" for i in range(1, 11)) + \
+            "; @name LAST\n#if exists L10\nLD A,1\n#else\nLD A,2\n#endif\nRET\n"
+        library = self.pack_text(source)
+        last = next(f for f in library.fragments if f.name == "LAST")
+        self.assertEqual([l.strip() for l in last.code if l.strip()], ["LD A,2", "RET"])
+
+    def test_a_left_out_fragments_work_is_gone_with_it(self):
+        # U1 (ALIGN 3) goes, with its @works BUFX: U2, which
+        # uses BUFX, goes too; U3 uses BUFY that U4 (kept) gives as well
+        library = self.pack_text("; @name U1\n; @works BUFX:4,BUFY:2\nALIGN 3\nRET\n"
+                                 "; @name U2\nLD HL,BUFX\nRET\n"
+                                 "; @name U3\nLD HL,BUFY\nRET\n"
+                                 "; @name U4\n; @works BUFY:2\nRET\n")
+        self.assertEqual(sorted(f.name for f in library.fragments), ["U3", "U4"])
+
+
+    def test_a_jump_past_an_exported_local(self):
+        # G.EXPORTED is named elsewhere; G jumps over it to
+        # another local of G: the pack is made, the jump still lands there
+        library = self.pack_text("; @name G\nJR .other\n.exported:\nNOP\n.other:\nRET\n"
+                                 "; @name USER\nJP G.exported\n")
+        g = next(f for f in library.fragments if f.name == "G")
+        code = [l.strip() for l in g.code if l.strip()]
+        self.assertEqual(code[0], "JR G__other")
+        self.assertIn("G__other:", code)
+
+    def test_if_expressions(self):
+        # the grammar of #IF; what is not one stops
+        class F:
+            name = "T"
+        values = {"X": 2, "Y": 3}
+        for expr, want in (("X == 2", 1), ("(X + 1) * Y", 9), ("X << 2", 8), ("!X", 0),
+                           ("X && !Y", 0), ("X > 1 && Y < 4 || 0", 1), ("-X + 5", 3),
+                           ("$10 + 0x10 + 10H", 48), ("Y / X", 1), ("Y % X", 1), ("X <> 2", 0)):
+            with self.subTest(expr=expr):
+                self.assertEqual(libpack.if_value(expr, values, F), want)
+        for expr in ("X Y == 23", "X * * Y", "(X", "X )", "", "X / 0", "+", "X 2"):
+            with self.subTest(expr=expr), self.assertRaises(libpack.PackError):
+                libpack.if_value(expr, values, F)
+
+
+    def test_an_equ_that_never_settles_stops(self):
+        # N EQU N + 1 in the branch taken: a PackError,
+        # not a pack that never ends
+        with self.assertRaises(libpack.PackError) as caught:
+            self.pack_text("; @name U1\n#IF 0\nN EQU 0\n#ELSE\nN EQU N + 1\n#ENDIF\nRET\n"
+                           "; @name U2\n#IF N == 1\nLD A,1\n#ENDIF\nRET\n")
+        self.assertIn("N", str(caught.exception))
+
+
+    def test_the_same_local_in_two_namespaces(self):
+        # G.LOCAL1 in NS1 and in NS2: two names, the pack
+        # is made
+        library = self.pack_text("; @name A1\n; @lib NS1\nJP G.local1\nG:\nNOP\n.local1:\nRET\n"
+                                 "; @name A2\n; @lib NS2\nJP G.local1\nG:\nNOP\n.local1:\nRET\n")
+        code = {f.name: [l.strip() for l in f.code if l.strip()] for f in library.fragments}
+        self.assertIn("JP NS1__G__local1", code["A1"])
+        self.assertIn("NS1__G__local1:", code["A1"])
+        self.assertIn("JP NS2__G__local1", code["A2"])
+        self.assertIn("NS2__G__local1:", code["A2"])
+
+    def test_equ_numbers_in_every_form(self):
+        # an EQU's number as the assembler writes it
+        for literal, value in (("%10", 2), ("10B", 2), ("EEC0H", 0xEEC0), ("0EEC0H", 0xEEC0), ("$1F", 31)):
+            with self.subTest(literal=literal), tempfile.TemporaryDirectory(prefix="libpack-equ-") as temp:
+                (Path(temp) / "T.ASM").write_text(
+                    f"; @name U1\nN EQU {literal}\nRET\n; @name U2\n#IF N == {value}\nLD A,1\n#ELSE\nLD A,2\n#ENDIF\nRET\n",
+                    encoding="utf-8")
+                fragments = libpack.load_library(Path(temp), ("T.ASM",), None, {})
+                p2 = next(f for f in fragments if f.name == "U2")
+                self.assertEqual([l.strip() for l in p2.code if l.strip()], ["LD A,1", "RET"])
+
+
+    def test_the_same_local_in_the_default_namespace_and_another(self):
+        # GLOBAL.loop outside any @lib and in NS: two names
+        library = self.pack_text("; @name D1\nJP GLOBAL.loop\nGLOBAL:\nNOP\n.loop:\nRET\n"
+                                 "; @name N1\n; @lib NS\nJP GLOBAL.loop\nGLOBAL:\nNOP\n.loop:\nRET\n")
+        code = {f.name: [l.strip() for l in f.code if l.strip()] for f in library.fragments}
+        self.assertIn("JP GLOBAL__loop", code["D1"])
+        self.assertIn("GLOBAL__loop:", code["D1"])
+        self.assertIn("JP NS__GLOBAL__loop", code["N1"])
+        self.assertIn("NS__GLOBAL__loop:", code["N1"])
+
+    def test_an_equ_a_namespace_has_too(self):
+        # WIDTH is 1 outside, 2 in NS: each #IF sees its own
+        source = ("; @name D1\nWIDTH EQU 1\nRET\n; @name N1\n; @lib NS\nWIDTH EQU 2\nRET\n"
+                  "; @name D2\n#IF NAME_SPACE_DEFAULT.WIDTH == 1\nLD A,1\n#ELSE\nLD A,2\n#ENDIF\nRET\n"
+                  "; @name N2\n; @lib NS\n#IF WIDTH == 2\nLD A,3\n#ELSE\nLD A,4\n#ENDIF\nRET\n"
+                  "; @name D3\n#IF WIDTH == 1\nLD A,5\n#ELSE\nLD A,6\n#ENDIF\nRET\n")
+        with tempfile.TemporaryDirectory(prefix="libpack-ns-") as temp:
+            (Path(temp) / "T.ASM").write_text(source, encoding="utf-8")
+            fragments = libpack.load_library(Path(temp), ("T.ASM",), None, {})
+        code = {f.name: [l.strip() for l in f.code if l.strip()] for f in fragments}
+        self.assertEqual(code["D2"][0], "LD A,1")
+        self.assertEqual(code["N2"][0], "LD A,3")
+        self.assertEqual(code["D3"][0], "LD A,5")
+        self.assertEqual(code["D1"][0].split()[0], "WIDTH")
+        self.assertEqual(code["N1"][0].split()[0], "NS__WIDTH")
+
+
+    def test_if_exists_in_namespaces(self):
+        # "#if exists NS.HELPER" finds NS's HELPER; a bare
+        # HELPER asked outside NS does not; inside NS it does: the pack is
+        # made, the dependency is on NS__HELPER
+        library = self.pack_text(
+            "; @name N1\n; @lib NS\nRET\nHELPER:\nRET\n"
+            "; @name D1\n#if exists NS.HELPER\nJP NS.HELPER\n#else\nRET\n#endif\n"
+            "; @name D2\n#if exists HELPER\nJP HELPER\n#else\nLD A,2\nRET\n#endif\n"
+            "; @name N2\n; @lib NS\n#if exists HELPER\nJP HELPER\n#else\nRET\n#endif\n")
+        code = {f.name: [l.strip() for l in f.code if l.strip()] for f in library.fragments}
+        self.assertEqual(code["D1"], ["JP NS__HELPER"])
+        self.assertEqual(code["D2"], ["LD A,2", "RET"])
+        self.assertEqual(code["N2"], ["JP NS__HELPER"])
+        exists = {f.name: [e.upper() for e in f.exists] for f in library.fragments}
+        self.assertEqual(exists["D1"], ["NS__HELPER"])
+        self.assertEqual(exists["D2"], [])
+
+    def test_a_local_in_the_init_code_is_its_own(self):
+        # PRIMARY.again is named elsewhere; @init_code has
+        # its own .again: one PRIMARY__again, the pack is made
+        library = self.pack_text("; @name PRIMARY\n; @init_code\n.again:\nDJNZ .again\nRET\n"
+                                 "; @end_init\n.again:\nDJNZ .again\nRET\n"
+                                 "; @name USER\nJP PRIMARY.again\n")
+        primary = next(f for f in library.fragments if f.name == "PRIMARY")
+        lines = [l.strip() for l in primary.code + primary.init]
+        self.assertEqual(lines.count("PRIMARY__again:"), 1)
+
+
+    def test_a_ds_at_the_end_of_a_block_is_its_own(self):
+        # FPUTC's .fputbuf (DS 1 after its RET): the assembler leaves
+        # a trailing DS out of its binary; the piece keeps the bytes, so the
+        # next piece is not where the DS is
+        library = self.pack_text("; @name U1\nLD HL,.buf\nLD (HL),A\nRET\n.buf:\nDS 2\n"
+                                 "; @name U2\nRET\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        piece = slb.piece(slb.lookup("U1")[0])
+        self.assertEqual(len(piece["code"]), 3 + 1 + 1 + 2)
+
+    def test_x1_keeps_every_original(self):
+        # the x1's stand-alone link (ESC C, ESC W) reads NAME__ORIG
+        # in NAME's place; an original's JR to a replaced name is a JP (to the
+        # piece in that place: PCHR's JR PRT); the others are as they were
+        with tempfile.TemporaryDirectory(prefix="libpack-keep-") as temp:
+            (Path(temp) / "T.ASM").write_text("; @name PRT\nRET\n; @name PCHR\nJR PRT\n"
+                                              "; @name B1\nCALL PRT\nRET\n", encoding="utf-8")
+            (Path(temp) / "O.ASM").write_text("; @name PRT\nNOP\nRET\n; @name PCHR\nJP PRT\n",
+                                              encoding="utf-8")
+
+            def load(keep):
+                return {f.name: [l.strip() for l in f.code if l.strip()] for f in libpack.load_library(
+                    Path(temp), ("T.ASM",), Path(temp) / "O.ASM", {}, keep_originals=keep)}
+            self.assertEqual(set(load(False)), {"PRT", "PCHR", "B1"})
+            kept = load(True)
+            self.assertEqual(set(kept), {"PRT", "PCHR", "B1", "PRT__ORIG", "PCHR__ORIG"})
+            self.assertEqual(kept["PCHR__ORIG"], ["JP PRT"])
+            self.assertEqual(kept["PCHR"], ["JP PRT"])
+            self.assertEqual(kept["B1"], ["CALL PRT", "RET"])
+
+    def test_x1_a_fallthrough_into_a_replaced_one_is_a_jp(self):
+        # the x1's PHEX runs on into PRT: a JP PRT, to the piece in PRT's place
+        with tempfile.TemporaryDirectory(prefix="libpack-keep-") as temp:
+            (Path(temp) / "T.ASM").write_text("; @name PHEX\nNOP\n; @name PRT\nRET\n", encoding="utf-8")
+            (Path(temp) / "O.ASM").write_text("; @name PRT\nNOP\nRET\n", encoding="utf-8")
+            fragments = libpack.load_library(Path(temp), ("T.ASM",), Path(temp) / "O.ASM", {},
+                                             keep_originals=True)
+            phex = next(f for f in fragments if f.name == "PHEX")
+            self.assertEqual([l.strip() for l in phex.code if l.strip()], ["NOP", "JP PRT"])
+
+    def test_x1_refuses_a_pack_that_lost_an_original(self):
+        # an original left out (here: an ALIGN 3 it uses) while the IDE's
+        # stays: a stand-alone link would take the IDE's
+        with tempfile.TemporaryDirectory(prefix="libpack-keep-") as temp:
+            (Path(temp) / "T.ASM").write_text("; @name STOP\nALIGN 3\nRET\n; @name U1\nRET\n",
+                                              encoding="utf-8")
+            (Path(temp) / "O.ASM").write_text("; @name STOP\nNOP\nRET\n", encoding="utf-8")
+            libpack.pack(Path(temp), None, ("T.ASM",), Path(temp) / "O.ASM", env={"ENV_TYPE": 1})
+            with self.assertRaisesRegex(libpack.PackError, "original is left out for STOP"):
+                libpack.pack(Path(temp), None, ("T.ASM",), Path(temp) / "O.ASM", env={"ENV_TYPE": 1},
+                             host="x1")
+
+    def test_x1_refuses_a_djnz_to_a_replaced_one(self):
+        with tempfile.TemporaryDirectory(prefix="libpack-keep-") as temp:
+            (Path(temp) / "T.ASM").write_text("; @name PRT\nRET\n; @name PCHR\nDJNZ PRT\nRET\n", encoding="utf-8")
+            (Path(temp) / "O.ASM").write_text("; @name PRT\nNOP\nRET\n; @name PCHR\nRET\n", encoding="utf-8")
+            with self.assertRaises(libpack.PackError):
+                libpack.load_library(Path(temp), ("T.ASM",), Path(temp) / "O.ASM", {}, keep_originals=True)
+
+    def test_x1_refuses_an_alias_of_a_replaced_one(self):
+        # a stand-alone link of the alias would take the IDE's
+        with tempfile.TemporaryDirectory(prefix="libpack-keep-") as temp:
+            (Path(temp) / "T.ASM").write_text("; @name PRT\n; @alias PRINTC\nRET\n", encoding="utf-8")
+            (Path(temp) / "O.ASM").write_text("; @name PRT\nNOP\nRET\n", encoding="utf-8")
+            libpack.load_library(Path(temp), ("T.ASM",), Path(temp) / "O.ASM", {})
+            with self.assertRaises(libpack.PackError):
+                libpack.load_library(Path(temp), ("T.ASM",), Path(temp) / "O.ASM", {}, keep_originals=True)
+
+
+class L8Cache(unittest.TestCase):
+    def test_an_entry_it_cannot_read_is_packed_again(self):
+        # an entry another program wrote (a class of
+        # __main__) or a broken one: packed again, written whole
+        made = []
+        def stub(*args, **kwargs):
+            made.append(1)
+            return {"pack": len(made)}
+        old = libpack.pack
+        libpack.pack = stub
+        try:
+            with tempfile.TemporaryDirectory(prefix="libpack-cache-") as temp:
+                self.assertEqual(libpack.pack_cached(temp, env="x1"), {"pack": 1})
+                self.assertEqual(libpack.pack_cached(temp, env="x1"), {"pack": 1})   # (read)
+                [entry] = Path(temp).glob("libpack-x1-*.pickle")
+                for bad in (b"c__main__\nLibrary\n.", b"\x80\x04 broken"):
+                    entry.write_bytes(bad)
+                    self.assertEqual(libpack.pack_cached(temp, env="x1"), {"pack": len(made)})
+                self.assertEqual(len(made), 3)
+                self.assertEqual(sorted(p.name for p in Path(temp).iterdir()), [entry.name])
+        finally:
+            libpack.pack = old
+
+
+class EnvX1(unittest.TestCase):
+    """The x1 env's SLB: its files pack; what is left out is
+    said."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.library = libpack.pack_cached(libpack.ROOT / "build/cache", env="x1")
+        cls.slb_bytes = libpack.write_slb(cls.library)
+        cls.slb = libpack.Slb(cls.slb_bytes)
+
+    def test_fits_its_pages(self):
+        # 8 pages (64K, as far as the compiler's 16-bit offsets reach)
+        self.assertLessEqual(len(self.slb_bytes), 8 * 0x2000)
+
+    def test_left_out(self):
+        # what libpack still refuses: MAGBASE's EQU of a link value
+        # (and MAGLOAD with it); SOROBAN (an EQU of a work); LINE and the ones with LINECOMMON
+        # are in (ALIGN, its own labels' bytes), and STICK
+        # (its mark: two high bytes of its own label)
+        names = {f.name for f in self.library.fragments}
+        for name in ("MAGBASE", "MAGLOAD"):
+            self.assertNotIn(name, names)
+        for name in ("LINECOMMON", "LINE", "XLINE", "GRPSETUP", "ARKOS_INIT", "BANJO_INIT", "M8ALOAD", "STICK",
+                     "SOROBAN", "SOROBANWORK"):
+            self.assertIn(name, names)
+        for name in ("SLANGINIT", "PRT", "sINKBF", "X1_CTC_VEC", "PSG_INIT", "__IYCHK",
+                     "sMSX", "sMSG", "sNL", "sPAUSE"):
+            self.assertIn(name, names)
+
+    def test_the_ides_fragments(self):
+        # lib/x1_ide.asm (ESC R) and, for every fragment it replaces,
+        # the original as NAME__ORIG (the stand-alone link); __IYCHK__ORIG
+        names = {n.upper() for n in self.slb.names()}
+        for name in ("SLANGINIT", "STOP", "__IYCHK", "__IYCHK__ORIG", "__RTEXIT", "__RTBRK",
+                     "__RTCLOSE", "__RTFCLOSE", "FOPEN", "PRT", "INKEY", "WIDTH", "SGETL"):
+            self.assertIn(name, names)
+        for name in ("SLANGINIT", "STOP", "FOPEN", "FCLOSE", "FREAD", "FWRITE", "FSEEK", "FGETC",
+                     "FPUTC", "FDELETE", "FRENAME", "FFIRST", "FNEXT", "INKEY", "VSYNC", "PRT",
+                     "PCHR", "CRDISP", "WIDTH", "SGETL"):
+            self.assertIn(name + "__ORIG", names)
+
+    def test_a_stand_alone_link_has_no_ides_piece(self):
+        # each replaced X is read as X__ORIG (bit 4) wherever the runtime
+        # calls it by its index (PSTR -> PRT): nothing of lib/x1_ide.asm's
+        # own, no JP RT_RETURN; without the bit, the IDE's
+        lay = build.layout("x1")
+        jp_return = bytes([0xC3, lay["RT_RETURN"] & 0xFF, lay["RT_RETURN"] >> 8])
+        replaced = {"SLANGINIT", "STOP", "__IYCHK", "FOPEN", "FCLOSE", "FREAD", "FWRITE", "FSEEK", "FGETC",
+                    "FPUTC", "FDELETE", "FRENAME", "FFIRST", "FNEXT", "INKEY", "VSYNC", "PRT", "PCHR",
+                    "CRDISP", "WIDTH", "SGETL"}
+        index = {n.upper(): self.slb.lookup(n)[0] for n in self.slb.names()}
+        pairs = {(x, v) for x, v, bit in self.slb.variants if bit == 4}
+        self.assertEqual(pairs, {(index[n], index[n + "__ORIG"]) for n in replaced})
+        ide_own = {index[n] for n in ("__RTEXIT", "__RTBRK", "__RTCLOSE", "__RTFCLOSE")}
+        used = ["SLANGINIT", "STOP", "__IYCHK", "PSTR", "PHEX", "FOPEN", "FCLOSE", "INKEY", "VSYNC", "WIDTH", "SGETL"]
+        linker = {n: 0 for n in libpack.LINKER_SYMBOLS}
+        user = {"VSYNC_PROC": 0x2000}                      # (VSYNC calls the program's)
+        code, place, _, _, _ = libpack.link(self.slb, used, 0x1000, 0x4000, linker, user, variants=4)
+        self.assertFalse(ide_own & set(place))
+        self.assertNotIn(jp_return, code)
+        code, place, _, _, _ = libpack.link(self.slb, used, 0x1000, 0x4000, linker, user)
+        self.assertTrue(ide_own <= set(place))
+        self.assertIn(jp_return, code)
+
+    def test_reserved_names_from_the_x1_layout(self):
+        # STOP: LD A,RR_STOP / JP RT_RETURN, from src/x1/layout.inc
+        lay = build.layout("x1")
+        linker = {n: 0 for n in libpack.LINKER_SYMBOLS}
+        code, place, _, _, _ = libpack.link(self.slb, ["STOP"], 0x1000, 0x4000, linker, {})
+        at = place[self.slb.lookup("STOP")[0]] - 0x1000
+        self.assertEqual(code[at:at + 5], bytes([0x3E, lay["RR_STOP"], 0xC3,
+                                                 lay["RT_RETURN"] & 0xFF, lay["RT_RETURN"] >> 8]))
+
+    def test_names_of_namespaces_and_locals(self):
+        # @lib NS: the entry keeps its name, the other labels are NS__X; a
+        # local written G.L elsewhere is G__L
+        self.assertIsNotNone(self.slb.lookup("PSG_INIT"))
+        self.assertIsNotNone(self.slb.lookup("SETPCGCELLS__GCG_ATTR"))
+
+    def test_a_work_symbols_high_byte(self):
+        # sINKBF: LD H,sSUBBF/256 -> kind 5, the linker writes the high byte
+        piece = self.slb.lookup("sINKBF")[0]
+        kinds = [k for _, k, _, _ in self.slb.piece(piece)["externs"]]
+        self.assertIn(libpack.KIND_CODES["workhi"], kinds)
+        linker = {n: 0 for n in libpack.LINKER_SYMBOLS}
+        code, place, works, _, _ = libpack.link(self.slb, ["sINKBF"], 0x1000, 0x4000, linker, {})
+        rec = self.slb.piece(piece)
+        p = next(p for p, k, _, _ in rec["externs"] if k == libpack.KIND_CODES["workhi"])
+        sub = next(v for k, v in works.items() if k.upper() == "SSUBBF")
+        self.assertEqual(code[place[piece] - 0x1000 + p], sub >> 8)
 
 
 if __name__ == "__main__":

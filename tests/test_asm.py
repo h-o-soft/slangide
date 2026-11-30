@@ -222,6 +222,161 @@ END;
         self.assertTrue(run.compiled, run.screen)
         self.assertEqual(run.text, f"3 {run.map['L']['ST'][0] & 0xFF} 24\r")      # A3 = LOW ST
 
+    def test_name_dot_local(self):
+        # Name.local is the local label of the routine Name (as
+        # AILZ80ASM: TILELIB's ld (TileFillMap.ref_mapchipadr+2),hl): back and
+        # forward, + n, JP / CALL / DW, the same local name in two routines,
+        # another #ASM block, any case
+        self.same_as_slangc("""VAR R1, R2, R3, R4, R5;
+MAIN()
+BEGIN
+#ASM
+ LD HL,LATER.val+1
+ LD A,(HL)
+ LD (_V_R1),A
+ LD A,(First.val)
+ LD (_V_R2),A
+ CALL second.go
+ LD (_V_R3),A
+ LD HL,(TBL)
+ LD A,(HL)
+ LD (_V_R4),A
+ JP DONE
+First:
+.val: DB 11
+.go: LD A,1
+ RET
+Second:
+.val: DB 22
+.go: LD A,(SECOND.VAL)
+ RET
+TBL: DW Later.val+2
+DONE:
+#END
+  PATCH();
+  PRINT(R1, " ", R2, " ", R3, " ", R4, " ", R5, /);
+END;
+PATCH()
+BEGIN
+#ASM
+ LD A,99
+ LD (Later.slot+1),A
+ CALL Later.slot
+ LD (_V_R5),A
+#END
+END;
+#ASM
+Later:
+.val: DB 33, 44, 55
+.slot: LD A,0
+ RET
+#END
+""")
+
+    def test_name_dot_local_scopes_apart(self):
+        # routines 128 scopes apart: one has .x, the other's
+        # Name.x is not it; and the errors
+        between = "\n".join(f"L{i}: NOP" for i in range(127))
+        run = self.compile_run(f"""MAIN()
+BEGIN
+#ASM
+ LD A,(ONE.x)
+ JP OUT
+ONE: NOP
+{between}
+TWO:
+.x: DB 5
+OUT:
+ LD A,(NOPE.x)
+ LD A,(TWO.y)
+ LD A,(_V_Q.x)
+#END
+END;
+""")
+        self.assertFalse(run.compiled)
+        lines = [line for line, _ in errors(run)]
+        self.assertEqual(lines[:1], [4], run.screen)                     # ONE.x: not TWO's .x
+        self.assertIn(4 + 1 + 1 + 127 + 2 + 2, lines)                    # NOPE.x
+        self.assertIn(4 + 1 + 1 + 127 + 2 + 3, lines)                    # TWO.y
+
+    def test_high_and_low_as_labels_with_locals(self):
+        # HIGH.slot is a name (the label HIGH's .slot), not the
+        # operator on this scope's .slot: with no label HIGH / LOW, an error
+        run = self.compile_run("MAIN()\nBEGIN\n#ASM\nTBL:\n.slot: DB 0\n DW HIGH.slot\n DW LOW.slot\n#END\nEND;\n")
+        self.assertFalse(run.compiled)
+        self.assertEqual([line for line, _ in errors(run)], [6, 7], run.screen)
+
+    def test_high_and_low_labels_qualified(self):
+        # HIGH: and LOW: with their own .slot, read from a third
+        # scope as HIGH.slot / LOW.slot
+        run = self.compile_run("""VAR R1, R2;
+MAIN()
+BEGIN
+#ASM
+ LD A,(HIGH.slot)
+ LD L,A
+ LD H,0
+ LD (_V_R1),HL
+ LD A,(LOW.slot)
+ LD L,A
+ LD (_V_R2),HL
+ JP DONE
+HIGH: DB 9
+.slot: DB 1
+LOW: DB 8
+.slot: DB 2
+DONE:
+#END
+  PRINT(R1, " ", R2, /);
+END;
+""")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "1 2\r")
+
+    def test_high_and_low_with_a_blank_are_operators(self):
+        # HIGH .slot: the operator on this scope's .slot (the same as
+        # SKIP.slot, bytes swapped)
+        run = self.compile_run("VAR R;\nMAIN()\nBEGIN\n#ASM\n JP SKIP\nSKIP:\n JR $+3\n.slot: DB 0\n"
+                               " LD A,HIGH .slot\n LD L,A\n LD A,LOW .slot\n LD H,A\n LD (_V_R),HL\n"
+                               " LD HL,SKIP.slot\n LD A,H\n LD H,L\n LD L,A\n OR A\n LD DE,(_V_R)\n SBC HL,DE\n"
+                               " LD (_V_R),HL\n#END\n  PRINT(R, /);\nEND;\n")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "0\r")
+
+    def test_qualifier_past_slang_locals(self):
+        # a function's VAR of the same name does not hide the
+        # #ASM label before '.'; a SLANG name alone is not a qualifier
+        run = self.compile_run("""VAR R;
+MAIN()
+BEGIN
+  VAR TARGET;
+  TARGET = 1;
+#ASM
+ LD A,(TARGET.slot)
+ LD L,A
+ LD H,0
+ LD (_V_R),HL
+#END
+  PRINT(R, /);
+END;
+#ASM
+TARGET:
+.slot: DB 42
+#END
+""")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "42\r")
+
+    def test_a_slang_name_is_no_qualifier(self):
+        run = self.compile_run("VAR G;\nMAIN()\nBEGIN\n  VAR L;\n#ASM\n LD A,(L.x)\n LD A,(G.x)\n#END\nEND;\n")
+        self.assertFalse(run.compiled)
+        self.assertEqual([line for line, _ in errors(run)], [6, 7], run.screen)
+
+    def test_name_dot_local_is_not_a_definition(self):
+        run = self.compile_run("MAIN()\nBEGIN\n#ASM\nAA:\nAA.x: NOP\n#END\nEND;\n")
+        self.assertFalse(run.compiled)
+        self.assertEqual([line for line, _ in errors(run)][:1], [5])
+
     def test_expressions_refused_with_their_lines(self):
         run = self.compile_run("""MAIN()
 BEGIN
@@ -236,10 +391,52 @@ LT: NOP
 END;
 """)
         self.assertFalse(run.compiled)
+        # (DB LOW LT, a later label, is filled later)
         self.assertEqual(errors(run), [(4, "#ASM: the expression needs names defined before it"),
-                                       (5, "#ASM: define it before this line"),
                                        (6, "#ASM: the expression needs names defined before it"),
                                        (7, "#ASM: value out of range")])
+
+    def test_high_and_low_of_a_later_label(self):
+        # as AILZ80ASM: HIGH / LOW of a label after it, as
+        # the whole byte (filled after the code pass)
+        self.same_as_slangc("""VAR R, S;
+CONST T2 = TB2;
+MAIN()
+BEGIN
+#ASM
+ LD A,HIGH (TB2+1)
+ LD H,A
+ LD A,LOW (TB2+1)
+ LD L,A
+ LD (_V_R),HL
+ LD HL,(TBW)
+ LD (_V_S),HL
+ JR SKIP
+TBW: DB LOW TB2, HIGH TB2
+TB2: DB 2
+SKIP:
+#END
+  PRINT(R - T2, " ", S - T2, /);
+END;
+""")
+
+    def test_high_and_low_of_a_later_label_alone(self):
+        run = self.compile_run("""MAIN()
+BEGIN
+#ASM
+ LD A,HIGH LT+1
+ DW HIGH LT
+ LD A,HIGH LOW LT
+ LD A,-HIGH LT
+LT: NOP
+#END
+END;
+""")
+        self.assertFalse(run.compiled)
+        self.assertEqual(errors(run), [(4, "#ASM: the expression needs names defined before it"),
+                                       (5, "#ASM: the expression needs names defined before it"),
+                                       (6, "#ASM: the expression needs names defined before it"),
+                                       (7, "#ASM: define it before this line")])
 
     def test_lifetimes(self):
         # A2c: _LBL_ must be passed already; later #ASM labels and functions

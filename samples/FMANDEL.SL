@@ -1,6 +1,6 @@
-// FMANDEL.SL - the Mandelbrot set with FLOAT (from the SLANG examples).
-// One character for each point, 32 x 24: 0-9, A-F count the steps
-// before the point leaves; a space stays in the set.
+// FMANDEL.SL - Mandelbrot set using FLOAT (from the SLANG examples).
+// Draws 32 x 24 characters: 0-9 and A-F show the iteration count before
+// the point escapes; a space stays inside the set.
 VAR X, Y, I;
 VAR FLOAT FX, FLOAT FY, FLOAT CA, FLOAT CB;
 VAR FLOAT A, FLOAT B, FLOAT T;
@@ -33,5 +33,5 @@ BEGIN
       }
     }
   }
-  I = INKEY(1);              // wait for a key
+  I = INKEY(1);              // wait for a keypress
 END;

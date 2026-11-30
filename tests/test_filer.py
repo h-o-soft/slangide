@@ -143,6 +143,21 @@ class Ui(Editor):
         return self.screen()[22].split()[0].rstrip("*")
 
 
+class FLIncludePool(Ui):
+    def test_list_after_a_compile_in_its_page(self):
+        # the #INCLUDE pool's last page is the filer's: a compile
+        # that fills it, then the filer reads its list again
+        from test_language import big_include, INCLUDE_POOL
+        (self.root / "BIG.SL").write_bytes(big_include(INCLUDE_POOL))
+        (self.root / "A.SL").write_bytes(b"one\r\n")
+        self.start(b'#INCLUDE "BIG.SL"\r\nMAIN() BEGIN PRINT(F()); END;\r\n')
+        self.cmd("C")
+        self.wait_editor(400_000_000)
+        self.assertIn("Compiled", self.screen()[23])
+        self.open_filer()
+        self.assertEqual(self.entries()[:3], ["../", "A.SL", "BIG.SL"])
+
+
 class FL1List(Ui):
     def setUp(self):
         super().setUp()

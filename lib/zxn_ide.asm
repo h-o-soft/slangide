@@ -4,7 +4,7 @@
 ; These fragments replace the zxn ones of the same name when a program is
 ; built to run inside the IDE (docs/memory-map.md). FOPEN__ORIG and the
 ; other __ORIG names are the original zxn fragments, renamed by libpack.
-; Reserved-area addresses (RT_*) and RR_* come from src/layout.inc.
+; Reserved-area addresses (RT_*) and RR_* come from src/zxn/layout.inc.
 ; Linker symbols used: __WORK__, __WORKEND__, __IYWORK, __IYEND, MAIN,
 ; RUNTIME_INIT, __STACKTOP (E000H unless CONST __STACKTOP). Only "symbol +- constant" words may refer to them (libpack):
 ; the WORK size is computed at run time. WORK is never shorter than the 18

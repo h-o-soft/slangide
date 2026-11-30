@@ -1,6 +1,6 @@
-// STARS.SL - stars bouncing round the screen (from the SLANG examples).
-// A: fewer stars, D: more stars, SPACE: end.
-// The text screen is 32 x 24 and does not scroll.
+// STARS.SL - Stars bouncing around the screen (from the SLANG examples).
+// A: fewer stars, D: more stars, SPACE: quit.
+// The text screen is 32 x 24 characters.
 CONST NUM = 100;
 CONST WD = 32;                 // columns
 CONST HT = 24;                 // rows
@@ -17,10 +17,10 @@ BEGIN
   KEY = 0;
   WHILE KEY != ' '
   {
-    KEY = INKEY(0);             // the key held now (0: none)
-    IF KEY >= 'a' THEN KEY = KEY - 32;   // as a capital
+    KEY = INKEY(0);             // currently pressed key (0 = none)
+    IF KEY >= 'a' THEN KEY = KEY - 32;   // convert to uppercase
     IF KEY == 'A' && CNT > 1 THEN {
-      CNT--;                     // erase the star that goes
+      CNT--;                     // erase the removed star
       LOCATE(HIGH STARS[CNT*4], HIGH STARS[CNT*4+1]);
       PRINT(" ");
     }
@@ -45,7 +45,7 @@ BEGIN
   }
 END;
 
-// the stars' places and speeds
+// initialize star positions and velocities
 INITSTARS()
 BEGIN
   FOR I = 0 TO NUM-1
@@ -54,10 +54,10 @@ BEGIN
     STARS[IDX]   = (1+RND(WD-3)) << 8;
     STARS[IDX+1] = (2+RND(HT-4)) << 8;
     J = 32 + RND(64);
-    IF RND(2) == 0 THEN J = -J;   // RND(n) is 0 .. n-1
+    IF RND(2) == 0 THEN J = -J;   // RND(n) returns 0 .. n-1
     STARS[IDX+2] = J;
     J = 32 + RND(64);
-    IF RND(2) == 0 THEN J = -J;   // RND(n) is 0 .. n-1
+    IF RND(2) == 0 THEN J = -J;   // RND(n) returns 0 .. n-1
     STARS[IDX+3] = J;
   }
 END;

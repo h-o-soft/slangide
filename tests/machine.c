@@ -31,6 +31,14 @@ static int reset_seen, api_count, fail_alloc, fail_open, fail_read;
 static unsigned violation, violation_pc;
 static unsigned long next_frame, frames_raised;
 static unsigned stop_pc, stop_pc2 = 65536;
+/* SLANGIDE_IMAGE_LOG (harness.py): nx_run returns 5 at log_pc[0] (kind 1)
+ * or log_pc[1] (kind 2), once per arrival (the next nx_run goes on from
+ * there), so the harness can record what the IDE produced and go on.
+ * log_path is the last NEX the editor's work file (~SLCn.TMP) was renamed
+ * to: the harness reads it when the export says it is done (log_pc[1]). */
+static unsigned log_pc[2] = {65536, 65536}, log_skip = 65536;
+static int log_kind;
+static char log_path[2400];
 static unsigned char host_map[8];
 static unsigned alloc_calls, free_calls, api_hooks[256];
 static unsigned dos_major, dos_minor, core_version;
@@ -82,7 +90,15 @@ static unsigned char flags(void) {
     return cpu.sf*128 + cpu.zf*64 + cpu.yf*32 + cpu.hf*16 + cpu.xf*8 + cpu.pf*4 + cpu.nf*2 + cpu.cf;
 }
 
+/* What the tests set for reads: the sprite status (303BH, 0 after a read)
+   and the Kempston mouse (FBDFH X, FFDFH Y, FADFH buttons); writes to 57H are
+   counted, FEH's last write kept (the border). */
+static unsigned char spr_status, mouse[3], border;
+static unsigned spr57_writes;
 static unsigned char pin(z80 *z, unsigned char port) {
+    if (port == 0x3b && z->b == 0x30) {unsigned char v = spr_status; spr_status = 0; return v;}
+    if (port == 0xdf && (z->b == 0xfb || z->b == 0xff || z->b == 0xfa))
+        return mouse[z->b == 0xfb ? 0 : z->b == 0xff ? 1 : 2];
     if (port == 0x3b && z->b == 0x25) {
         unsigned bank = (regs[0x43] >> 4) & 7, index = regs[0x40];
         if (selected == 0x41) return palettes[bank][index][0];
@@ -115,7 +131,9 @@ static void pout(z80 *z, unsigned char port, unsigned char value) {
     }
     if (port == 0xfd && z->b == 0x1f) {latch1ffd = value; return;}
     if (port == 0x3b && z->b == 0x30) {spr_slot = value & 127; spr_byte = 0; return;}
+    if (port == 0xfe) border = value;
     if (port == 0x57) {
+        spr57_writes++;
         sprites[spr_slot][spr_byte++] = value;
         if (spr_byte == 4 && !(value & 0x40)) {sprites[spr_slot][4] = 0; spr_byte = 5;}
         if (spr_byte == 5) {spr_byte = 0; spr_slot = (spr_slot + 1) & 127;}
@@ -137,6 +155,8 @@ static void pout(z80 *z, unsigned char port, unsigned char value) {
             if (!palette_phase && !(regs[0x43] & 128)) regs[0x40]++;
         }
         if (selected != 0x41 && selected != 0x44) regs[selected] = value;
+        /* the sprite attributes 0-4 of the sprite NextReg 34H selects (35H-39H) */
+        if (selected >= 0x35 && selected <= 0x39) sprites[regs[0x34] & 127][selected - 0x35] = value;
         if (selected == 2 && (value & 3)) reset_seen = 1;
     }
 }
@@ -426,6 +446,15 @@ static void api(void) {
         if (stat(from, &st) != 0 || d1 != d2) {error(6); break;}
         if (stat(to, &st) == 0) {error(18); break;}
         if (rename(from, to)) {error(6); break;}
+        size_t n = strlen(to);
+        const char *base = strrchr(from, '/');
+        base = base ? base + 1 : from;
+        /* the editor's work file (~SLCn.TMP) taking a NEX's name: an export (an
+           old NEX put back from its aside name ~SLBn.TMP is not) */
+        if (log_pc[1] != 65536 && n > 4 && strcasecmp(to + n - 4, ".NEX") == 0 && n < sizeof(log_path)
+            && strncasecmp(base, "~SLC", 4) == 0) {
+            memcpy(log_path, to, n + 1);
+        }
         ok(); break;
     }
     default:
@@ -450,6 +479,7 @@ int nx_init(const char *directory, const char *nexname) {
     rom[0x38] = 0xFB; rom[0x39] = 0xC9;
     ay_chip = ay_sel = 0; memset(ay_regs, 0, sizeof(ay_regs));
     spr_slot = spr_byte = 0; memset(sprites, 0, sizeof(sprites));
+    spr_status = border = 0; spr57_writes = 0; memset(mouse, 0, sizeof(mouse));
     strncpy(root, directory, sizeof(root) - 1);
     /* directory = the card: C/ and D/ in it; the NEX is in C/SLANGIDE */
     snprintf(drive_root[0], sizeof(drive_root[0]), "%s/C", root);
@@ -490,6 +520,9 @@ int nx_run(unsigned steps, int stop_on_halt) {
     for (unsigned n = 0; n < steps; n++, total_steps++) {
         if (violation) return 4;
         if (reset_seen) return 2;
+        if (cpu.pc == log_pc[0] || cpu.pc == log_pc[1]) {   /* once per arrival, even across stops there */
+            if (log_skip != cpu.pc) {log_skip = cpu.pc; log_kind = cpu.pc == log_pc[0] ? 1 : 2; return 5;}
+        } else log_skip = 65536;
         if (cpu.pc == stop_pc || cpu.pc == stop_pc2) return 3;
         if (cpu.pc == 8 && regs[0x50] == 255) {api(); continue;}
         if (cpu.pc == 0x10 && regs[0x50] == 255) {
@@ -564,6 +597,12 @@ void nx_trace(unsigned on) {trace_on = on; if (on) memset(hit, 0, sizeof(hit));}
 unsigned nx_hit(unsigned address) {return hit[address & 65535];}
 void nx_break_at(unsigned address) {stop_pc = address;}
 void nx_break_also(unsigned address) {stop_pc2 = address;}
+void nx_log_at(unsigned compiled, unsigned exported) {
+    log_pc[0] = compiled; log_pc[1] = exported; log_skip = 65536; log_kind = 0; log_path[0] = 0;
+}
+/* After nx_run returned 5: 1 = at log_pc[0], 2 = at log_pc[1]. Clears it. */
+int nx_log_take(void) {int kind = log_kind; log_kind = 0; return kind;}
+const char *nx_log_path(void) {return log_path;}
 void nx_watch(unsigned address) {watch_pc = address; watch_len = 0; also_n = 0;}
 void nx_watch_also(unsigned address, unsigned page) {
     if (also_n < 4) {also_pc[also_n] = address; also_page[also_n++] = page;}
@@ -578,6 +617,11 @@ void nx_interrupt_at(unsigned address) {interrupt_at = address;}
 void nx_natural_frames(unsigned on) {natural_frames = on;}
 unsigned nx_ay(unsigned chip, unsigned reg) {return ay_regs[chip % 3][reg & 15];}
 void nx_sprite_show(unsigned n) {sprites[n & 127][3] = 0x80;}
+unsigned nx_sprite_attr(unsigned n, unsigned i) {return sprites[n & 127][i % 5];}
+void nx_set_spr_status(unsigned v) {spr_status = v;}
+void nx_set_mouse(unsigned i, unsigned v) {mouse[i % 3] = v;}
+unsigned nx_spr57_writes(void) {return spr57_writes;}
+unsigned nx_border(void) {return border;}
 unsigned nx_sprites_visible(void) {
     unsigned count = 0;
     for (unsigned n = 0; n < 128; n++) count += sprites[n][3] >> 7;
@@ -634,6 +678,9 @@ int nx_call(unsigned address, unsigned af, unsigned bc_, unsigned de_, unsigned 
     cpu.sp = sp_; cpu.sp -= 2; putword(cpu.sp, ret_stop); stop_pc = ret_stop;
     cpu.pc = address; cpu.a = af >> 8; cpu.cf = af & 1; cpu.zf = (af >> 6) & 1;
     setbc(bc_); setde(de_); sethl(hl_); cpu.halted = 0;
-    int result = nx_run(steps, 1); stop_pc = 65536; return result;
+    unsigned logging[2] = {log_pc[0], log_pc[1]};  /* no log stops inside a call */
+    log_pc[0] = log_pc[1] = 65536;
+    int result = nx_run(steps, 1); stop_pc = 65536;
+    log_pc[0] = logging[0]; log_pc[1] = logging[1]; return result;
 }
 void nx_phys_poke(unsigned page, unsigned offset, unsigned value) {ram[page & 255][offset & 8191] = value;}

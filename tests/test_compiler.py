@@ -66,6 +66,7 @@ class CompilerMachine(Machine):
         self.m.nx_break_also(65536)
         self.assertEqual(result, 3, f"compiler stuck at {self.m.nx_reg(0):04x}")
         compiled = self.m.nx_reg(0) == self.k("K_RUNIMAGE")
+        self.image = self.output_pages() if compiled and getattr(self, "keep_image", False) else None
         map_path = self.root / "SOURCE.MAP"
         map_text = map_path.read_bytes().decode("latin-1") if compiled and map_path.exists() else ""
         if compiled:
@@ -786,6 +787,195 @@ DEEP(N) BEGIN VAR P; IF N == 0 THEN RETURN; D = D + 1; DEEP(N - 1); END;
         self.power_on()
         run = self.compile_run(self.SOURCE.format(head="CONST __IYSIZE = 1024;\n", depth=200))
         self.assertEqual(run.text, "200\r")
+
+
+
+class TargetLine(CompilerMachine):
+    """targets/targets.json: the target is the host's first row, or the one a
+    "// target: name" line names among the lines the text starts with."""
+    HELLO = 'MAIN() BEGIN PRINT("HI",/); END;\n'
+
+    def test_zxn_is_the_default(self):
+        self.keep_image = True          # the output pages before the run
+        self.compile_run(self.HELLO)
+        plain = self.image
+        self.power_on()
+        named = self.compile_run("// target: zxn\n" + self.HELLO)
+        self.assertTrue(named.compiled)
+        self.assertEqual(named.text, "HI\r")
+        self.assertEqual(self.image, plain)
+
+    def test_case_spaces_and_other_head_comments(self):
+        run = self.compile_run("// a program\r\n\r\n//   TARGET:   ZXN  \r\n// more\r\n" + self.HELLO)
+        self.assertTrue(run.compiled, "\n".join(run.screen.splitlines()[:12]))
+        self.assertEqual(run.text, "HI\r")
+
+    def test_spaces_after_the_slashes(self):
+        # not the default target, so a line that was not read would compile
+        run = self.compile_run("//   TARGET:   X1\n" + self.HELLO)
+        self.assertFalse(run.compiled)
+        self.assertIn("Line 1: // target: not for this IDE", run.screen)
+        self.power_on()
+        run = self.compile_run("//target:x1\n" + self.HELLO)
+        self.assertFalse(run.compiled)
+        self.assertIn("Line 1: // target: not for this IDE", run.screen)
+
+    def test_another_hosts_target_is_an_error(self):
+        run = self.compile_run("// x\n// target: x1\n" + self.HELLO)
+        self.assertFalse(run.compiled)
+        self.assertIn("Line 2: // target: not for this IDE", run.screen)
+
+    def test_a_row_after_another_hosts_row(self):
+        # x1native_hufs is found by stepping past the x1 row (not "no such")
+        run = self.compile_run("// target: x1native_hufs\n" + self.HELLO)
+        self.assertFalse(run.compiled)
+        self.assertIn("Line 1: // target: not for this IDE", run.screen)
+
+    def test_unknown_target(self):
+        run = self.compile_run("// target: spectrum\n" + self.HELLO)
+        self.assertFalse(run.compiled)
+        self.assertIn("Line 1: // target: no such target", run.screen)
+
+    def test_two_lines(self):
+        run = self.compile_run("// target: zxn\n// target: zxn\n" + self.HELLO)
+        self.assertFalse(run.compiled)
+        self.assertIn("Line 2: Two // target: lines", run.screen)
+
+    def test_only_the_head_of_the_text(self):
+        # after the first line of code a // target: line is an ordinary comment
+        run = self.compile_run(self.HELLO + "// target: x1\n")
+        self.assertTrue(run.compiled)
+        self.assertEqual(run.text, "HI\r")
+
+    def test_if_sees_the_targets_values(self):
+        # ENV_TYPE and OS_TYPE are names only in #IF (test_language)
+        run = self.compile_run("// target: zxn\n#IF ENV_TYPE == 6 AND OS_TYPE == 5\n"
+                               'MAIN() BEGIN PRINT("ZXN",/); END;\n#ELSE\n'
+                               'MAIN() BEGIN PRINT("NO",/); END;\n#ENDIF\n')
+        self.assertTrue(run.compiled)
+        self.assertEqual(run.text, "ZXN\r")
+
+
+class C8WordsAtNames(CompilerMachine):
+    """SOROBAN.LIB's forms, as slangc: CONST x = a runtime name
+    [+ n]; a word item name +/- n in a CONST list and CODE; MACHINE f with no
+    address (its body later), at a CONST list, at label + n, at an alias of
+    a runtime name; #ASM with such an alias."""
+
+    SOURCE = """CONST RT = MULHLDE, R2 = RT + 3, K1 = 10;
+ARRAY BYTE T[4];
+CONST L = [%MULHLDE, %MULHLDE+3, %RT, %R2+1, %T+1, %K1-1];
+CONST C = [$21, %T+1, $36, $2A, $C9], D = [$C9, $21, $2A, $00, $C9];
+MACHINE SETT(0):C, FORTYTWO(0):D+1, MUL(2):RT, MULW(2);
+MULW(2)[CODE($CD,%MULHLDE);]
+ADDR()[CODE($21,%RT+2);]
+MAIN()
+BEGIN
+  SETT();
+  PRINT(L[1]-L[0], " ", L[2]-L[0], " ", L[3]-L[0], " ", L[5], /);
+  PRINT(T[1], " ", FORTYTWO(), " ", MUL(6,7), " ", MULW(5,6), /);
+  PRINT(ADDR()-L[0], /);
+END;
+"""
+
+    def test_same_as_slangc(self):
+        run = self.same_as_slangc(self.SOURCE)
+        self.assertEqual(run.text, "3 0 4 9\r42 42 42 30\r2\r")
+
+    def test_asm_with_an_alias_of_a_runtime_name(self):
+        # (the IDE's #ASM reads a CONST; slangc's assembler does not have it)
+        run = self.compile_run("""CONST RT = MULHLDE, L = [%MULHLDE];
+#ASM
+LAR: LD HL,RT+2
+ RET
+LAQ: LD HL,RT
+ RET
+LAV: LD HL,(LAW)
+ RET
+LAW: DW RT+5
+LAF: LD HL,(LAG)
+ RET
+LAG: DW MF+2
+#END
+MACHINE AR(0):LAR, AQ(0):LAQ, AV(0):LAV, AF(0):LAF, MF(2):RT+1;
+MAIN()
+BEGIN
+  PRINT(AR()-L[0], " ", AQ()-L[0], " ", AV()-L[0], " ", AF()-L[0], /);
+END;
+""")
+        self.assertEqual(run.text, "2 0 5 3\r", run.screen)   # (MF+2)
+
+    def test_main_with_a_code_body(self):
+        # MAIN(0)[CODE(...)] as before (only a MAIN at a runtime
+        # name is refused)
+        run = self.compile_run("MAIN(0)[CODE($00);]\n")
+        self.assertTrue(run.compiled, run.screen)
+
+    def test_a_name_after_a_machine_declaration_without_a_semicolon(self):
+        # the hidden alias keeps the next token's name (MAIN)
+        run = self.compile_run("MACHINE F(2):MULHLDE\nMAIN() BEGIN PRINT(F(6,7),/); END;\n")
+        self.assertEqual(run.text, "42\r", run.screen)
+
+    def test_an_alias_alone_links_its_piece(self):
+        # no other use of MULHLDE; the alias's address in the map
+        run = self.compile_run("CONST R = MULHLDE;\nMAIN() BEGIN PRINT(1,/); END;\n")
+        self.assertEqual(run.text, "1\r")
+        self.assertIn("MULHLDE", run.map["P"])
+        self.assertEqual(run.map["C"]["R"][0], run.map["P"]["MULHLDE"][0])
+
+    def test_the_programs_name_first(self):
+        # a CONST of the program's of a runtime name's spelling, even after
+        run = self.compile_run("CONST X = MULHLDE + 1;\nCONST MULHLDE = 5;\n"
+                               "MAIN() BEGIN PRINT(X,/); END;\n")
+        self.assertEqual(run.text, "6\r")
+        self.assertNotIn("MULHLDE", run.map["P"])
+
+    def test_errors(self):
+        for source, expected in (
+                ("MAIN() BEGIN VAR V; CODE($21,%V); END;\n", (1, "Constant expression expected")),
+                ("CONST L = [%MULHLDE*2];\nMAIN() BEGIN END;\n",
+                 (1, "A #ASM label may only have a constant added")),
+                ("CONST L = [$CD,%NO_SUCH_NAME];\nMAIN() BEGIN END;\n", (1, "Undefined name")),
+                ("CONST R = MULHLDE;\nARRAY X[2]:R;\nMAIN() BEGIN X[0] = 1; END;\n",
+                 (2, "Not supported yet")),
+                ("MACHINE F(0);\nMAIN() BEGIN F(); END;\n", (2, "Function used but not defined")),
+                ("CONST RT = MULHLDE;\n#ASM\n LD A,LOW RT\n#END\nMAIN() BEGIN END;\n", None),
+                # a ^ name 32 long, 33 as A__B, in a CONST (the prescan:
+                # not copied past the name's room, the CONST left undefined)
+                ("CONST X = " + "Q" * 14 + "^" + "R" * 17 + ";\nMAIN() BEGIN END;\n",
+                 (1, "CONST depends on itself or is undefined")),
+                # not a function's name; the declaration's count and the body's
+                ("CONST F = 1;\nMACHINE F;\nMAIN() BEGIN END;\n", (2, "Name already defined")),
+                ("MACHINE F(1);\nF(2)[CODE($00);]\nMAIN() BEGIN F(1); END;\n",
+                 (2, "Wrong number of arguments")),
+                # () is 0; a definition at an address too
+                ("MACHINE F(1);\nF()[CODE($00);]\nMAIN() BEGIN F(1); END;\n",
+                 (2, "Wrong number of arguments")),
+                ("MACHINE F(1);\nF:$C108(2);\nMAIN() BEGIN F(1); END;\n",
+                 (2, "Wrong number of arguments")),
+                ("MACHINE F(1);\nF:$C108;\nMAIN() BEGIN F(1); END;\n",       # (no () is 0)
+                 (2, "Wrong number of arguments")),
+                # MAIN is not at a runtime name (no start-up code)
+                ("MACHINE MAIN(0):MULHLDE;\n", (1, "MAIN() is not defined")),
+                # with #MODULE, MACHINE f is not at a CONST list (its page)
+                ("WORK $A000;\nMACHINE F(0):HANDLER;\nMAIN() BEGIN END;\n#MODULE $C000 PAGE 40\n"
+                 "CONST HANDLER = [$C9];\n#END\n", (2, "Not supported yet")),
+                ("WORK $A000;\nMACHINE F(0):HANDLER+1;\nMAIN() BEGIN END;\n#MODULE $C000 PAGE 40\n"
+                 "CONST HANDLER = [$C9, $C9];\n#END\n", (2, "Not supported yet")),   #
+                # a FLOAT CONST added to a name
+                ("CONST PI = 3.5;\nCONST L = [%MULHLDE+PI];\nMAIN() BEGIN END;\n",
+                 (2, "A #ASM label may only have a constant added")),
+                # #MODULE: an alias of a runtime name; MACHINE f: label + n in a module
+                ("WORK $A000;\nCONST RT = MULHLDE;\nMAIN() BEGIN END;\n#MODULE $C000 PAGE 40\n"
+                 "F() BEGIN RETURN 1; END;\n#END\n", (2, "Not supported yet")),
+                ("WORK $A000;\nMAIN() BEGIN END;\n#MODULE $C000 PAGE 40\n#ASM\nLB: RET\n#END\n"
+                 "MACHINE F(0):LB+1;\n#END\n", (7, "Not supported yet"))):
+            with self.subTest(source=source):
+                self.power_on()
+                run = self.compile_run(source)
+                self.assertFalse(run.compiled)
+                if expected:
+                    self.assertIn(expected, errors(run))
 
 
 if __name__ == "__main__":

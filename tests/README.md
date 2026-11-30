@@ -1,91 +1,104 @@
-# 試験
+# テスト
 
-## 動かし方
+## 実行方法
 
-リポジトリのルートで実行する。
+リポジトリのルートディレクトリで以下を実行する。
 
 ```sh
 AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 -B -m unittest discover -s tests -v
 ```
 
-- 試験は最初に `tools/build.py` で `build/test/` へ組み立て、続けて `tests/machine.c` を C コンパイラ（`cc`。`CC` で変更可）で共有ライブラリにする。
-- 必要なもの:
+- テスト開始時に `tools/build.py` が `build/test/` へ IDE をビルドし、続いて `tests/machine.c` を C コンパイラ（既定は `cc`、環境変数 `CC` で変更可能）で共有ライブラリへビルドする。
+- ビルド出力先は環境変数 `SLANGIDE_BUILD` で変更できる。
+- 必要な環境・ツール:
   - Python 3.9 以降（標準ライブラリのみ）
   - AILZ80ASM 1.0.31
-  - SLANG-compiler の取り出し（`SLANG_HOME`）と、そこで組んだ slangc（下）。`SLANG_HOME` が無いと、試験は名前を出して止まる
+  - SLANG-compiler のチェックアウト（環境変数 `SLANG_HOME`）およびその環境でビルドした `slangc`（後述）。`SLANG_HOME` が未設定の場合、テストはエラーを出して停止する
   - C コンパイラ
-- 組み立て先は `SLANGIDE_BUILD` で変えられる。
 
-## モデルで分かること・分からないこと
+## テスト用エミュレータ（`tests/machine.c`）の仕様と制約
 
-`tests/machine.c` は、Next の一部だけを真似た小さなモデルである。NextZXOS の ROM を動かしているのではない。
+`tests/machine.c` は、ZX Spectrum Next のハードウェアおよび NextZXOS API の一部を再現した軽量なテスト用エミュレータであり、実機の NextZXOS ROM を動作させているわけではない。
 
-**真似ているもの**
-- MMU（NextReg $50〜$57）と NextReg の読み書き
-- パレット
-- キー行列（ポート FE）
-- IDE_BANK（M_P3DOS 経由のページ確保と解放）
-- RST 08H のファイル API（F_OPEN、F_CLOSE、F_READ、F_WRITE、F_SEEK、F_UNLINK、F_RENAME、F_MKDIR、M_DOSVERSION）。ファイル名は一時ディレクトリへ写像する。`C:/SLANGIDE` フォルダが無い状態も作れる（`nx_slangide_folder(0)`。その名前は error 17 になり、F_MKDIR で作られる）。
-- RST 10H（文字出力を記録する）
-- フレーム割り込み（56 万 T ステートごと）
+### エミュレートしている機能
 
-**呼び出しごとに確かめること（ホスト呼び出しの約束）**
-- RST 08H と RST 10H のたびに、MMU0/1 が ROM であること。
-- MMU2、MMU3、MMU6、MMU7 が起動時のホストのページであること。
-- IY が 5C3AH であること。
-- 破られると、試験は失敗する。
+- MMU（NextReg `$50`〜`$57`）および NextReg の読み書き
+- パレットおよびタイルマップ／ULA メモリ
+- キーマトリクス（ポート `FEH`）および拡張キーレジスタ
+- `IDE_BANK`（`M_P3DOS` 経由のページ確保・解放）
+- `RST 08H` ファイル API（`F_OPEN`、`F_CLOSE`、`F_READ`、`F_WRITE`、`F_SEEK`、`F_UNLINK`、`F_RENAME`、`F_MKDIR`、`M_DOSVERSION` 等）。ファイルパスは一時ディレクトリへマッピングする。`C:/SLANGIDE` フォルダが存在しない状態も再現できる（`nx_slangide_folder(0)` を指定するとエラー 17 を返し、`F_MKDIR` で作成可能）
+- `RST 10H`（文字出力を記録）
+- フレーム割り込み（56 万 T ステート周期）
+- Z80N 命令 `PIXELAD`（`ED 94`、`PRT` が使用。サードパーティの Z80 コア本体には手を加えずモデル側で対応）
 
-**ユーザーのプログラムの実行と戻りで足したこと**
-- 7FFD と 1FFD のラッチ。7FFD に書くと、Next と同じく MMU6/7 も切り替わる。
-- 決めた PC での割り込みの注入と、自然なフレーム割り込みの停止。
-- 「n 回目の呼び出しを失敗させる」故障注入（`nx_fail_hook`）。
-- 実行した命令の番地の記録（`nx_trace`）。
-- IDE の呼び出し（ゲートが MMU4 にあるとき）では、sysvars とラッチまで厳しく確かめる。
-- ユーザープログラムの呼び出しでは、単独の NEX と同じ条件だけを確かめる（MMU0〜3）。
+### ホスト呼び出し規約の自動検証
 
-**カーネルの試験（`test_kernel.py`）**
-- 試験用のユーザープログラム `tests/programs/*.ASM` を、`lib/zxn_ide.asm` と一緒に組み立てて走らせる。
-- 試験の番号は R1〜R12。
-- zxn の本物のファイル断片の代わりに、`tests/programs/STANDIN.inc` を使う。本物は、libpack ができてからつなぐ。
+`RST 08H` および `RST 10H` が呼ばれるたびに以下の不変条件を検査し、違反があれば即座にテストを失敗させる。
 
-**libpack の試験（`test_libpack.py`）**
-- `tools/libpack.py` の L1〜L5。zxn の全断片を 1 回パックして使う（初回は約 90 秒。`build/cache/` に入力のハッシュで残す）。
-- 小さな断片を一時ディレクトリに書いて、拒否する形と再配置の正解を確かめる。
-- slangc（下記）があれば、HELLO と game_nomusic のランタイムの大きさを比べる（10% 以内）。無ければ飛ばす。
+- MMU0 / MMU1 が ROM にマッピングされていること
+- MMU2、MMU3、MMU6、MMU7 が起動時のホストページであること
+- `IY` レジスタが `5C3AH` であること
 
-**ea11082 の取り込みで足したこと**
-- `nx_rom_poke`: ROM（ふだんは HALT だけ）に、ROM の処理の代わりを置く（次の `nx_init` まで）。`test_runtime.py` は、`GETC` が呼ぶ KEY_SCAN・KEY_TEST・KEY_CODE の代わりを置き、KEY_CODE が CAPS LOCK として読むバイト（(IY+30H)）を返させる。
-- `nx_watch_also`: PRT のほかに、番地とページの組を 4 つまで見る（`nx_watch` で消える）。slang の NEX は、モジュールの中に自分の PRT を持つことがある（`M._mN.sym`）。窓の番地は同じでもページが違えば別のコードなので、そのページが窓に付いているときだけ数える。
+### ユーザープログラム実行・復帰テスト向けの機能
 
-**エディタの描画で足したこと**
-- `nx_cycles`: それまでの T ステートの数（28MHz の 1 フレームは 56 万 T）。`test_draw.py` が、キー 1 つの描き直しと、押し続けたキーの繰り返しの間隔を測る。
-- `test_draw.py` は、エディタの画面（字と色）を、Python で書いた前の描き方の答えと全部比べる。8K の境目、ギャップ、CR LF の分かれ目、テキストの終わり、横の送り、満杯（ギャップ 0）を通る。`E_NEXTLINE` はモデルで直接呼び、答えと比べる。
+- ポート `7FFD` / `1FFD` のラッチ（`7FFD` への書き込みで Next 実機と同様に MMU6 / MMU7 も切り替わる）
+- 指定 PC での割り込み注入と、周期フレーム割り込みの抑止
+- 「n 回目の API 呼び出しを失敗させる」故障注入フック（`nx_fail_hook`）
+- 実行アドレスのトレース記録（`nx_trace`）
+- IDE 呼び出し（ゲートが MMU4 にある状態）ではシステム変数やラッチまで厳密に検証し、ユーザープログラムからの呼び出しでは単独 NEX と同じ条件（MMU0〜3）のみ検証する
 
-**分からないこと**
-- 実際の NextZXOS ROM の動き
-- SD カードの速さ（モデルの SD は 1 バイト 40 T ステートの見なし値。フレーム数に意味はない）
-- 画面の実際の見え方
-- 実機のキー
+### ROM 差し替え・実行監視・サイクル計測機能
 
-これらは、実 ROM のエミュレータか実機で確かめる。
+- **ROM スタブ差し替え（`nx_rom_poke`）**: 通常は `HALT` のみ置かれている ROM 空間に一時的な代替ルーチンを配置できる（次の `nx_init` まで有効）。`test_runtime.py` や `test_editor.py` で、`GETC` が呼び出す `KEY_SCAN` / `KEY_TEST` / `KEY_CODE` をモックし、`KEY_CODE` が参照する `(IY+30H)` の CAPS LOCK フラグ等を検証する際に用いる。
+- **複数ページ監視（`nx_watch_also`）**: `PRT` 監視に加え、最大 4 組の「アドレス＋物理ページ」を同時監視できる（`nx_watch` でリセット）。`#MODULE` を含む NEX ではモジュールごとに異なるページへ同一ウィンドウアドレスの `PRT` が配置されうるため、指定ページがマッピングされているときのみカウントする。
+- **サイクル計測（`nx_cycles`）**: 経過 T ステート数を返す（28MHz の 1 フレームは 56 万 T ステート）。`test_draw.py` で 1 キー入力あたりの再描画コストやキーリピート間隔の計測に使用する。
 
-## 移し入れたもの
+### テスト用エミュレータでは検証できない領域
 
-- `tests/vendor/`: Z80 CPU エミュレータ（superzazu/z80、Nicolas Allemand、MIT）。LSX-Dodgers Next の `next/tests/vendor/` から、変更せずに写した。SHA-256 は `tests/vendor/README.TXT` のとおり。
-- `tests/machine.c`: LSX-Dodgers Next の `next/tests/machine.c`（MIT）をもとに書き直した。
-- `tools/font.py`: LSX-Dodgers Next の `next/font.py`（MIT）を写した。エディタの印（9 番の TAB、13 番の行末）を足した。
+以下の項目はモデルでは正確に再現できないため、実 ROM を用いるエミュレータ（CSpect 等、`docs/emulator-check.md`）または実機で確認する。
 
-## 基準比較に使う slangc
+- 実際の NextZXOS ROM 内部の細かい挙動
+- SD カードの実効転送速度（モデルでは 1 バイトあたり 40 T ステートの固定値としており、フレーム数は実測値と異なる）
+- 実際の映像出力・見え方
+- 実機キーボードの物理的な打鍵感・チャタリング
 
-- `$SLANG_HOME/src/SLANGCompiler.CLI/bin/Release/net8.0/slangc`（`SLANGC` で場所を変えられる）
-  - slang の main 7a5c4a2（2026-11-13。#289 のライセンスの表示まで。ea11082 との差はライセンスの文と、`libfloat.asm`・`libcompress.asm` の頭の注釈だけで、SLB と NEX はバイトで同じ。ea11082 は #286 の `GETC`・`FREAD`・`FWRITE`、#287 の 4000H の窓を断る、#288 のモジュールが本体の名前を借りる、を含む。`#MODULE` の試験は同じ木の `slangbuild` も使う。`#MODULE` は de605f8（#283〜#285 の `#MODULE $addr PAGE n`、`slangbuild --emit nex`、`ZXN_MODULE`）、#281 までは b9ecaea、見本を作っていた間は df24e85、`__NOROM` は e99183d、`__LOWRAM` の初めは 26d87d3）を `git archive` で取り出し、その外で `dotnet build -c Release` したもの（パッケージは手元のキャッシュから）。SLANG-compiler の作業ツリーには触っていない。
-  - `SLANG_HOME` は同じ取り出しの最上位。IDE のランタイムの元（`$SLANG_HOME/runtime`）と、試験が読む slang の見本（`$SLANG_HOME/examples/zxn`）も同じ木。
-  - それより前は main 0aeeaf7（FLOAT のとき）、main 612d67c、2014db3 の順。
-- コンパイラから `#ASM` までの比較は、はじめ別の作業ツリー（SLANG-compiler-prfix、99a8109）の組み立てで行った。main に合わせ直したときに変わったもの（シフトの回数、エスケープ `\N` `\0`、関数の中の CONST など）は `docs/language-diff.md` に書いた。
-- 使い方: `DOTNET_ROOT=~/.dotnet`、`SLANG_HOME` を上のとおりにして `-E zxn` で組む。slangc が無ければ、比較の試験を飛ばす。
+## 主なテストスイート
 
-**コンパイラの試験（`test_compiler.py`）**
-- 実機コンパイラを、L（SOURCE.SL をテキストにする）と C（コンパイルして実行）で動かす。
-- 試験の番号は C1〜C7、C2b（WORD/BYTE の範囲）、C2c、R11。
-- C1 は、同じソースを slangc でも組んで RUN.BIN として走らせ、ランタイムの PRT に渡った文字の並びを比べる（モデルの `nx_watch`）。記録は RT_LAUNCH から RT_RETURN まで（その前後はゲートが同じ番地を通るため）。
-- モデルに Z80N の PIXELAD（ED 94）を足した（PRT が使う）。移し入れた Z80 コアは変えていない。
+- **カーネルテスト（`tests/test_kernel.py`、`R1`〜`R12`）**:
+  - ユーザープログラムの実行と IDE 復帰・メモリ保護・セッション復元を検証する。
+  - テスト用の手書きアセンブリプログラム `tests/programs/*.ASM` を `lib/zxn_ide.asm` と結合して実行する。
+  - `tests/programs/STANDIN.inc` は、これらのカーネル単体テスト専用に用意した最小限のファイル API スタブである（実ランタイムのパック・リンク動作は `test_libpack.py` および `test_runtime.py` で別途検証している）。
+- **ランタイムパックテスト（`tests/test_libpack.py`、`L1`〜`L5`）**:
+  - `tools/libpack.py` による `zxn` ランタイム全ピースのパックとリンクを検証する（初回実行時は約 90 秒かかり、入力ハッシュ付きで `build/cache/` にキャッシュされる）。
+  - 一時ディレクトリにテスト用ピースを生成し、不正形式の拒否および再配置結果の正当性を検証する。
+  - `slangc` が利用可能な環境では、`HELLO` と `game_nomusic` のランタイムサイズを比較する（10% 以内）。`slangc` 不在時はスキップする。
+- **コンパイラテスト（`tests/test_compiler.py`、`C1`〜`C7`、`C2b`、`C2c`、`R11`）**:
+  - **テスト用デモ部品（`src/zxn/demo/DEMO.ASM`）**を起動し、デモ画面の `L` キー（`SOURCE.SL` をテキスト領域へロード）と `C` キー（コンパイルして実行）で実機コンパイラを駆動する（エディタの `EXTEND` コマンドとは別経路）。
+  - `C1` は同一ソースを基準の `slangc` でもコンパイルして `RUN.BIN` として実行し、ランタイムの `PRT` に渡された出力バイト列を 1 文字ずつ比較する（`nx_watch` により `RT_LAUNCH`〜`RT_RETURN` の区間のみ記録）。
+- **言語機能・`#ASM`・`FLOAT`・`#MODULE` テスト**:
+  - `tests/test_language.py`（C8〜C12）、`tests/test_asm.py`（A1〜A8）、`tests/test_float.py`（F1〜F10）、`tests/test_module.py`、`tests/test_norom.py`、`tests/test_targets.py`。
+- **エディタ・描画・ファイラー・エクスポート・配布テスト**:
+  - `tests/test_editor.py`（E1〜E6、共通部 `tests/editor_common.py`）、`tests/test_draw.py`（8KB 境界・ギャップ・CR LF 分断・EOF・横スクロール・バッファ満杯・`E_NEXTLINE` を Python の参照実装と全セル照合）、`tests/test_filer.py`、`tests/test_data.py`、`tests/test_nex.py`、`tests/test_samples.py`、`tests/test_manual.py`、`tests/test_dist.py`。
+- **X1 版テスト（`tests/x1/`）**:
+  - X1 用テストエミュレータ `tests/x1/x1machine.c` を用いたテスト群（`docs/x1.md` を参照）。
+
+## 基準比較用の `slangc`
+
+クロスコンパイラとの出力比較テストは、`$SLANG_HOME/src/SLANGCompiler.CLI/bin/Release/net*/slangc`（複数ある場合は新しい .NET バージョンを自動選択、環境変数 `SLANGC` で上書き可能）を使用する。`slangc` が見つからない場合、比較系テストはスキップされる。
+
+- **現行の基準コミット**: `SLANG-compiler` の `main` `add1bfe`（`slangc 0.29.0`、.NET 10）。
+- **ビルド方法**:
+  ```sh
+  git clone https://github.com/h-o-soft/SLANG-compiler
+  git -C SLANG-compiler checkout add1bfe
+  dotnet build SLANG-compiler -c Release
+  export SLANG_HOME=$PWD/SLANG-compiler
+  ```
+- `$SLANG_HOME` は同一ソースツリーから IDE 用ランタイム（`$SLANG_HOME/runtime`）、比較用 `slangc` / `slangbuild`、および参照サンプル（`$SLANG_HOME/examples/zxn`）をまとめて供給する（`#MODULE` テストでは同一ツリーの `slangbuild` も使用する）。
+- 必要に応じて `DOTNET_ROOT` を設定した環境で `-E zxn` を指定して動作させる。
+
+## サードパーティ製コード・流用元
+
+- `tests/vendor/`: Z80 CPU エミュレータ（superzazu/z80、Nicolas Allemand、MIT）。LSX-Dodgers Next の `next/tests/vendor/` から無改変でコピーしている（SHA-256 は `tests/vendor/README.TXT` を参照）。
+- `tests/machine.c`: LSX-Dodgers Next の `next/tests/machine.c`（MIT）をベースに再実装した。
+- `tools/font.py`: LSX-Dodgers Next の `next/font.py`（MIT）をベースに、エディタ用の制御文字グリフ（9 番 TAB、13 番改行）を追加した。

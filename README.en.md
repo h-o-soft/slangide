@@ -1,140 +1,59 @@
-# SLANG IDE for ZX Spectrum Next
+# SLANG IDE
 
-**A development environment that lets you write a program, run it straight away and turn it into a NEX, all on the ZX Spectrum Next itself.**
+**A self-contained development environment that runs directly on 8-bit hardware: edit SLANG programs, compile and run them immediately, and build standalone executables.** Supports the ZX Spectrum Next and Sharp X1 (X1turbo).
 
-日本語: [README.md](manual/README.md)
+日本語: [README.md](README.md)
 
-![The SLANG IDE editor, with HELLO.SL open just after EXTEND W wrote its NEX](manual/images/editor.png)
+![SLANG IDE editor (Next version): HELLO.SL open just after exporting a NEX file with EXTEND W](manual/images/editor.png)
 
-## What it is
+## Overview
 
-SLANG IDE is an editor and a compiler that run on the Next. You need no PC and no cable.
+SLANG IDE is an on-machine editor and compiler. No PC or transfer cable is required.
 
 1. Write a program in the editor.
-2. Press **EXTEND R**: the program is compiled and runs straight away.
-3. When the program ends, you are back in the editor. Fix it and run it again.
-4. When it is done, press **EXTEND W** to make a NEX. It starts from the Browser, and you can give it to other people, too.
+2. Compile and run it immediately with a single shortcut.
+3. When the program exits, you return to the editor to edit and rerun right away.
+4. Once finished, export a standalone executable (`.NEX` on the Next, `.COM` on the X1) that runs without the IDE and can be distributed to others.
 
-Programs are written in a language called SLANG.
+Programs are written in **SLANG**, a structured language originally created for S-OS and published in the Japanese computer magazine *Oh!X* in 1988.
 
-## What SLANG is
+## Supported Platforms
 
-First, have a look at a short program.
+| Platform | OS / Environment | Output | Distribution | Manual |
+|---|---|---|---|---|
+| ZX Spectrum Next | NextZXOS | NEX | `SLANGIDE-<version>.zip` | [manual/README.en.md](manual/README.en.md) |
+| X1 (X1turbo) | LSX-Dodgers 1.63 / 1.62c | COM | `SLANGIDE-X1-<version>.zip` | [manual-x1/README.md](manual-x1/README.md) |
 
-```
-VAR I;
-MAIN()
-BEGIN
-  PRINT("HELLO, WORLD!", /);
-  FOR I = 1 TO 9
-  BEGIN
-    PRINT(I, " X ", I, " = ", I * I, /);
-  END;
-END;
-```
+The editor, compiler, filer, and SLANG language are shared across both platforms. Platform-specific details are documented in each manual. Key differences:
 
-| Line | Meaning |
-|---|---|
-| `VAR I;` | Declares that the program uses a variable `I` |
-| `MAIN()` | The program starts here |
-| `BEGIN` ... `END;` | Group a block of statements |
-| `PRINT("HELLO, WORLD!", /);` | Prints text on the screen. `/` is a new line |
-| `FOR I = 1 TO 9` | Repeats the next `BEGIN` ... `END;` with `I` going from 1 to 9 |
-| `PRINT(I, " X ", I, " = ", I * I, /);` | Prints lines such as `1 X 1 = 1` |
+- **Command keys**: `EXTEND` + letter on the Next (e.g., `EXTEND R` to run); `ESC` + letter on the X1 (e.g., `ESC R` to run).
+- **Requirements**:
+  - Next: ZX Spectrum Next (core 3.1.10 or later, NextZXOS 2.08 or later) and a writable SD card.
+  - X1: X1turbo, LSX-Dodgers 1.63 or 1.62c, and either 512 KB EMM or a hard disk.
+- **Libraries**: The Next edition provides built-in functions for Next hardware (sprites, tilemap, Layer 2, AY sound, etc.); the X1 edition includes functions and `.LIB` libraries for X1 text, PCG, graphics, and sound.
+- **Manuals**: The Next manual is available in Japanese and English; the X1 manual is currently in Japanese only.
 
-If you have used BASIC, these are the three differences.
+## X1 Edition and LSX-Dodgers
 
-- **There are no line numbers.** Blocks of statements go between `BEGIN` and `END`. Instead of `GOTO`, you write functions with names and call them.
-- **The program is compiled before it runs.** Everything you wrote is translated into machine code in one go and then run, so it is faster than BASIC.
-- **The Next's features are functions you can call.** Sprites, the tilemap, Layer 2, AY sound, memory pages and more. If something is missing, you can write Z80N assembler in place with `#ASM`.
-
-SLANG is the S-OS language published in Oh!X in 1988. SLANG IDE lets you write and run it on the Next.
-
-## Why it is handy
-
-- **Everything happens on one Next.** Writing, compiling, running and making a NEX are all done on the Next. No work on a PC and no file transfers.
-- **You can try things as soon as you write them.** Press EXTEND R and it runs straight away, with no waiting around. If there is a compile error, EXTEND E takes you to that line.
-- **Programs run as machine code.** They are faster than BASIC, so you can write programs that move the screen every frame, like games.
-- **You can use the Next's features.** Sprites, the tilemap, Layer 2, AY sound, Arkos Tracker songs, files and memory pages. The CATCH sample (picture below) is a game that uses sprites, tiles, sound effects and a high-score file.
-- **You can give your NEX to other people.** A NEX written with EXTEND W starts from the Browser without the IDE. Pictures and music can go inside the NEX as well.
-- **You can experiment without worry.** The text is saved automatically before each run. If a program hangs and you switch the Next off, you can get the text back the next time you start the IDE.
-
-![The CATCH sample: a game where a possum catches falling balls](manual/images/catch.png)
-
-## First steps
-
-Open the downloaded zip on your PC, then do these five things on the Next.
-
-1. Copy the contents of the `SLANGIDE` folder in the zip to `C:/SLANGIDE/` on the SD card (make the folder if it is not there).
-2. In the NextZXOS Browser, select `C:/SLANGIDE/SLANGIDE.NEX` and press ENTER. The editor appears.
-3. Press **EXTEND** (CAPS SHIFT and SYMBOL SHIFT together), then **L**. A list of files appears: select `HELLO.SL` and press ENTER.
-4. Press **EXTEND R**. A table appears, then `PRESS A KEY`. Press any key to go back to the editor.
-5. In the `PRINT("HELLO, WORLD!", /);` line, change `HELLO, WORLD!` to any text you like and press EXTEND R again. When that works, press **EXTEND W** to make `HELLO.NEX`. Leave the IDE with EXTEND Q (when asked `Go on anyway (Y/N)?`, press Y to leave without saving) and start `HELLO.NEX` from the Browser.
-
-The next steps (saving, looking at the program's screen again, and so on) continue in "はじめてのプログラム" (your first program) in [user-guide.md](manual/user-guide.md).
-
-## What to do next
-
-There are 15 sample programs. Open them in this order, run each one with EXTEND R and read through it.
-
-1. **The basics**: HELLO → STARS (moving things with keys) → FMANDEL (decimal maths)
-2. **The Next's screens**: PICTURE (a picture) → SPRITES (sprites) → TILES (the tilemap)
-3. **Sound and files**: SOUND (AY sound) → MUSIC (an Arkos Tracker song) → REACT (keeping a record in a file)
-4. **Putting it together**: CATCH (a game). After that: BANKS (memory pages), RAINBOW (`#ASM`), MODULE (big programs), FURUI, TONE
-
-What each sample does and how to use it is in [samples.md](manual/samples.md).
-
-## Keys you will use most
-
-| Key | What it does |
-|---|---|
-| EXTEND R | Compile and run |
-| EXTEND E | Go to the line of the compile error |
-| EXTEND W | Write a NEX |
-| EXTEND L | The list of files (open, copy, rename, delete) |
-| EXTEND S | Save |
-| EXTEND Q | Leave the IDE |
-| BREAK (CAPS SHIFT + SPACE) | Stop the running program (hold it a little) |
-
-All the keys and commands are in [user-guide.md](manual/user-guide.md).
-
-## Map of the manual
-
-| What you want to know | Read |
-|---|---|
-| Everything about using the IDE (keys, files, saving, NEX, data files, memory, trouble) | [user-guide.md](manual/user-guide.md) |
-| What is inside the sample programs | [samples.md](manual/samples.md) |
-| All of the SLANG language, and the list of errors | [language.md](manual/language.md) |
-| Functions for the screen, keys, sprites, sound and more | [library.md](manual/library.md) |
-| Using decimals (FLOAT) | [float.md](manual/float.md) |
-| Writing assembler (`#ASM`) | [asm.md](manual/asm.md) |
-
-The other manual pages, and the documents for development (`docs/`), are in Japanese for now.
-
-## When something goes wrong
-
-- **It does not start** (`SLANG IDE: startup failed`): reset the Next and start it again.
-- **The program does not stop**: hold BREAK (CAPS SHIFT + SPACE) a little and you are back in the editor.
-- **It hung**: you may switch the Next off. The next time you start the IDE, it asks whether to bring back the text from before the run.
-- For anything else, see "つまずきやすい所" (common pitfalls) and "メッセージ" (messages) in [user-guide.md](manual/user-guide.md).
-
-## What you need, and limits
-
-- A ZX Spectrum Next (core 3.1.10 or later, NextZXOS 2.08 or later, 1MB or 2MB) and an SD card you can write to.
-- The text can be up to 64K. A program larger than 32K is split with `#MODULE`.
-- The IDE uses memory pages 30-55. If other software is using them, it does not start: reset the Next in that case.
-- There are a few differences from the SLANG compiler for the PC (the end of [language.md](manual/language.md)).
-- The version and what changed are in `CHANGES.md` in the zip.
+- The X1 edition **supports LSX-Dodgers 1.63 and 1.62c only**, as it relies on fixed internal addresses and behaviour shared by those two versions.
+- On startup, the IDE checks the LSX-Dodgers version. If it is not 1.62 or 1.63 for the X1, it prints `SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.` and returns cleanly to LSX-Dodgers without changing anything.
+  - LSX-Dodgers only reports its version up to `1.62` or `1.63`, so the IDE cannot distinguish `1.62c` from other `1.62` builds. If using 1.62, make sure it is 1.62c.
+- The X1 distribution ZIP contains three formats:
+  - **VHD** (`SLANGIDE.VHD`): a bootable LSX-Dodgers 1.63 hard disk image containing the IDE, all samples, and all libraries.
+  - **D88** (`SLANGIDE.D88`): a bootable LSX-Dodgers 1.63 floppy image (2D) containing the IDE, libraries, and a subset of samples.
+  - **Standalone files** (`SLANGIDE` folder): files to copy onto your own LSX-Dodgers 1.63 disk (on 1.62c, expanding a directory can trigger an LSX-Dodgers bug; use the VHD or D88 image instead).
+- The LSX-Dodgers bundled in the VHD and D88 images is version 1.63 from [tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) (MIT License).
 
 ## Licence
 
-- SLANG IDE is under the MIT licence (`LICENSE.txt` in the zip, `LICENSE` in the repository).
-- Other people's work included in it is listed in `THIRD_PARTY_NOTICES.md` (in `dist/` in the repository, with `LICENSE-SLANG.txt` and `LICENSE-APACHE-2.0.txt`).
-- **When you give a NEX made with EXTEND W to other people, include `LICENSE-SLANG.txt` and `LICENSE-APACHE-2.0.txt` from the zip with it.** See `THIRD_PARTY_NOTICES.md` and "NEX にする" (making a NEX) in [user-guide.md](manual/user-guide.md).
+- SLANG IDE itself is released under the MIT Licence (`LICENSE` in the repository, `LICENSE.txt` in distribution ZIPs).
+- Third-party components and licences are listed in each package's `THIRD_PARTY_NOTICES.md` (under `dist/` in the repository).
+- When redistributing a `.NEX` or `.COM` file built with the IDE, include `LICENSE-SLANG.txt` and `LICENSE-APACHE-2.0.txt` from the distribution package. For an X1 `.COM` file that includes `GRAPH.LIB` or `GRAPHF.LIB`, also include `LICENSE-GRAPH_LIB.txt` (see each platform's manual for details).
 
-## Contact and downloads
+## Contact and Downloads
 
-- Please report bugs and ask questions in the GitHub Issues.
-- The latest zip is in the GitHub Releases.
-- Repository: https://github.com/h-o-soft/zxslang
-- How to build and test it (for people changing the IDE): https://github.com/h-o-soft/zxslang/blob/main/docs/development.md (in Japanese)
+- Please report bugs and ask questions on GitHub Issues.
+- The latest distribution ZIPs are available on GitHub Releases (separate packages for Next and X1).
+- Changelog: [dist/CHANGES.md](dist/CHANGES.md)
+- Repository: https://github.com/h-o-soft/slangide
+- Building and testing (for developers): [docs/development.md](docs/development.md)

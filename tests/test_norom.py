@@ -3,7 +3,7 @@ and CONST __LOWRAM = page: RAM at 0000H-3FFFH (slang #280, zxn.env lowram).
 
 The source's CONST __NOROM = 1 makes the linker read the pieces X of the
 SLB's pairs (PRT, GETC) from the records of X__NOROM, in X's place
-(tools/libpack.py variant_pairs, src/compiler/LINK.ASM C_VARIANT). The
+(tools/libpack.py variant_pairs, src/common/compiler/LINK.ASM C_VARIANT). The
 model's ROM is HALT bytes: no font at 3D00H and no key scan, so the ROM
 versions draw nothing and cannot read a key.
 """

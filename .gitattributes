@@ -1,0 +1,8 @@
+# The X1 samples (samples-x1/): bytes as written (CR LF), never converted
+samples-x1/*.SL -text
+# MUSIC.SL's files (samples/ and samples-x1/): the Arkos player, the song, the effects, the licence
+samples-x1/*.BIN binary
+samples-x1/*.AKM binary
+samples-x1/*.AKX binary
+samples-x1/ARKOS.TXT -text
+samples/ARKOS.TXT -text

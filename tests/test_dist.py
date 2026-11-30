@@ -9,6 +9,7 @@ import io
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,8 +27,8 @@ URL_MARK = "【URL 未定】"            # the repository URL, filled in when pu
 
 TOP = ["CHANGES.md", "LICENSE-APACHE-2.0.txt", "LICENSE-SLANG.txt", "LICENSE.txt",
        "README.en.md", "README.md", "THIRD_PARTY_NOTICES.md"]
-SAMPLES = ["BANKS", "CATCH", "FMANDEL", "FURUI", "HELLO", "MODULE", "MUSIC", "PICTURE",
-           "RAINBOW", "REACT", "SOUND", "SPRITES", "STARS", "TILES", "TONE"]
+SAMPLES = ["BANKS", "CATCH", "FMANDEL", "FURUI", "HELLO", "INPUT", "MODULE", "MUSIC", "PICTURE",
+           "RAINBOW", "REACT", "SOUND", "SPR16", "SPRITES", "STARS", "TILES", "TONE"]
 DATA = ["ARKOS.TXT", "BGM.AKM", "BLOCK.NXP", "BLOCK.TIL", "PSGAKM.BIN", "SE.AKX",
         "SPR.SPR", "ZXNEXT.NXI", "ZXNEXT.NXP"]
 MANUAL = ["README", "README.en", "asm", "float", "language", "library", "samples", "user-guide"]
@@ -148,10 +149,10 @@ class Dist(unittest.TestCase):
 
     def test_stops_readmes_not_matching(self):
         """Japanese and English are changed together, or packaging stops."""
-        cases = [("## What it is\n", "## What it is\n\n## Extra\n", "headings"),
-                 ("| EXTEND S | Save |\n", "", "tables"),
+        cases = [("## Overview\n", "## Overview\n\n## Extra\n", "headings"),
+                 ("| `EXTEND S` | Save |\n", "", "tables"),
                  ("  FOR I = 1 TO 9\n", "  FOR I = 1 TO 8\n", "code"),
-                 ("is in [samples.md](samples.md).", "is in [language.md](language.md).", "links"),
+                 ("are in [samples.md](samples.md).", "are in [language.md](language.md).", "links"),
                  ("![The CATCH sample", "The CATCH sample", "links")]
         original = (self.root / "manual/README.en.md").read_text(encoding="utf-8")
         for old, new, what in cases:
@@ -209,11 +210,30 @@ class Dist(unittest.TestCase):
         (self.root / "manual/images/old.png").write_bytes(b"\x89PNG\r\n\x1a\n")
         self.stops(r"manual/images/old\.png: not used by any page")
 
-    def test_repository_readme_is_made_from_the_manual(self):
-        """README.md and README.en.md at the top of the repository: tools/dist.py --readme."""
+    def test_repository_readme(self):
+        """README.md and README.en.md at the top of the repository: the page for
+        both machines, written by hand. Their links into the repository are
+        there, the two have the same shape (a README link counted as one), and
+        both say what the X1 version needs."""
+        shapes = {}
         for name in ("README.md", "README.en.md"):
-            self.assertEqual((ROOT / name).read_text(encoding="utf-8"),
-                             dist.top_readme((ROOT / "manual" / name).read_text(encoding="utf-8")), name)
+            text = (ROOT / name).read_text(encoding="utf-8")
+            for target in re.findall(r"\]\(([^)#\s]+)", text):
+                if not re.match(r"[a-z]+:", target):
+                    self.assertTrue((ROOT / target).is_file(), f"{name}: {target}")
+            shape = dist.readme_shape(re.sub(r"README(\.en)?\.md\)", "README.md)", text))
+            shapes[name] = shape
+            for words in ("SLANGIDE-X1-<", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.63",
+                          "SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.",
+                          "https://github.com/h-o-soft/slangide"):
+                self.assertIn(words, text, name)
+        self.assertEqual(shapes["README.md"], shapes["README.en.md"])
+        for name, other, manual in (("README.md", "README.en.md", "manual/README.md"),
+                                    ("README.en.md", "README.md", "manual/README.en.md")):
+            links = re.findall(r"\]\(([^)#\s]+)", (ROOT / name).read_text(encoding="utf-8"))
+            self.assertIn(other, links, name)                    # the other language
+            self.assertIn(manual, links, name)                   # the Next manual in its language
+            self.assertIn("manual-x1/README.md", links, name)
 
     def test_stops_link_outside_manual(self):
         self.edit("manual/float.md", "\n", "\n[x](../docs/editor.md)\n")
@@ -282,6 +302,313 @@ class Dist(unittest.TestCase):
         self.assertIn("uncommitted changes", str(stop.exception))
         run.assert_not_called()
 
+
+
+
+
+class X1Notices(unittest.TestCase):
+    """The notices per machine: GRAPH.LIB and GRAPHF.LIB (MIT, their
+    source's LICENSE as it is), MAGIC's lines as given, LSX-Dodgers and LD-hdd
+    (MIT, as they are) in the X1's (dist/x1/); none of them in the Next's."""
+
+    def test_graph_lib(self):
+        text = (ROOT / "dist/LICENSE-GRAPH_LIB.txt").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("MIT License\n\nCopyright (c) 2021 Medamap\n"))
+        self.assertIn("The above copyright notice and this permission notice shall be included", text)
+        notices = (ROOT / "dist/x1/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        self.assertIn("| MIT | `LICENSE-GRAPH_LIB.txt` |", notices)
+        self.assertIn("MAGIC (graphics runtime)\nCopyright (c) Kotori Yoshimura\n"
+                      "The author retains the copyright and has waived enforcement, permitting free use.\n",
+                      notices)
+
+    def test_lsx_and_ld_hdd(self):
+        lsx = (ROOT / "dist/LICENSE-LSX-Dodgers.txt").read_text(encoding="utf-8")
+        self.assertTrue(lsx.startswith("The MIT License (MIT)\nCopyright (c) 1995 Gaku\n"))
+        ld = (ROOT / "dist/LICENSE-LD-hdd.txt").read_text(encoding="utf-8")
+        self.assertTrue(ld.startswith("MIT License\n\nCopyright (c) 2022 ho-ogino\n"))
+        notices = (ROOT / "dist/x1/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for row in ("| MIT | `LICENSE-LSX-Dodgers.txt` |", "| MIT | `LICENSE-LD-hdd.txt` |",
+                    "https://github.com/tablacus/LSX-Dodgers", "https://github.com/ho-ogino/LD-hdd"):
+            self.assertIn(row, notices)
+
+    def test_the_next_ones_are_the_next_ones(self):
+        notices = (ROOT / "dist/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for word in ("GRAPH", "MAGIC", "LSX-Dodgers 1.62c", "LSX-Dodgers 1.63", "LD-hdd", "X1"):
+            self.assertNotIn(word, notices)
+
+
+class X1Package(unittest.TestCase):
+    """tools/dist.py's X1 package (gather_x1, ldsys, ldhdd_vhd, make with x1):
+    a system disk made here in ldsys.d88's shape (tests/test_d88.py) stands
+    for LSX-Dodgers' (its SHA-256 put in LDSYS_SHA256 for the test), a VHD
+    maker or a fake ldhdd.py for LD-hdd's. The real ones: by hand
+    (docs/development.md)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from x1.harness_x1 import BUILD, setup as setup_x1
+        import build
+        import test_d88
+        setup_x1()
+        cls.com = (BUILD / "SLANGIDE.COM").read_bytes()
+        cls.dat = (BUILD / "SLANGIDE.DAT").read_bytes()
+        cls.include = build.x1_include(libpack_runtime())
+        cls.keep = [(name, bytes([k + 1]) * 300) for k, name in enumerate(dist.X1_D88_SYSTEM)]
+        cls.system = test_d88.make_disk(root_files=[("LD88.BIN", bytes(9728)), ("EMM.COM", b"\xC9" * 405)]
+                                        + [f for f in cls.keep if f[0] != "EMM.COM"] + [("VIEW.COM", b"v")])
+        cls.version = dist.version(ROOT)
+        cls.make_disk = staticmethod(test_d88.make_disk)
+
+    def setUp(self):
+        patcher = mock.patch.object(dist, "LDSYS_SHA256", hashlib.sha256(self.system).hexdigest())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.vhds = []
+
+    def make_vhd(self, folder):
+        self.vhds.append(sorted(folder))
+        return b"VHD " + " ".join(sorted(folder)).encode()
+
+    def gather(self, system=None):
+        return dist.gather_x1(ROOT, self.com, self.dat, self.include, self.version,
+                              self.system if system is None else system, self.make_vhd, WHEN)
+
+    def test_contents(self):
+        import d88
+        files = self.gather()
+        samples = sorted(p.name for p in (ROOT / "samples-x1").glob("*.SL"))
+        libraries = sorted(build_tool().X1_SHIPPED)
+        top = ["CHANGES.md", "README.md", "SAMPLES.md", "SLANGIDE.D88", "SLANGIDE.VHD", "THIRD_PARTY_NOTICES.md"] \
+            + sorted(dist.X1_LICENSES)
+        folder = ["SLANGIDE.COM", "SLANGIDE.DAT"] + libraries + samples + list(dist.X1_SAMPLE_DATA)
+        manual = [f"manual/{m}.md" for m in MANUAL] + [f"manual/images/{i}" for i in IMAGES]
+        self.assertEqual(sorted(files), sorted(top + [f"SLANGIDE/{n}" for n in folder] + manual))
+        self.assertEqual(files["README.md"], (ROOT / "manual-x1/README.md").read_bytes())
+        self.assertEqual(files["THIRD_PARTY_NOTICES.md"], (ROOT / "dist/x1/THIRD_PARTY_NOTICES.md").read_bytes())
+        self.assertEqual(files["SAMPLES.md"], (ROOT / "samples-x1/README.md").read_bytes())
+        for name in libraries:                                  # the very ones the DAT was built from
+            self.assertEqual(files[f"SLANGIDE/{name}"], (self.include / name).read_bytes(), name)
+        self.assertEqual(files["SLANGIDE/SLANGIDE.DAT"], self.dat)
+        self.assertEqual(self.vhds, [sorted(folder)])
+        disk = d88.Disk(files["SLANGIDE.D88"])
+        on_disk = [n for n, _, _ in disk.listing("SLANGIDE")]
+        self.assertEqual(sorted(on_disk), sorted(["SLANGIDE.COM", "SLANGIDE.DAT"] + libraries
+                                                 + list(dist.X1_D88_SAMPLES) + list(dist.X1_SAMPLE_DATA)))
+        for name in ("MUSIC.SL", "PSGAKM.BIN", "BGM.AKM", "SE.AKX", "ARKOS.TXT"):   # (named here)
+            self.assertIn(name, on_disk)
+        for name in dist.X1_SAMPLE_DATA:                        # MUSIC.SL's files, as they are
+            self.assertEqual(files[f"SLANGIDE/{name}"], (ROOT / "samples-x1" / name).read_bytes(), name)
+        for name in on_disk:
+            self.assertEqual(disk.read_file("SLANGIDE", name), files[f"SLANGIDE/{name}"], name)
+        self.assertEqual(disk.read_file(None, "EMM.COM"), b"\xC9" * 405)
+        self.assertEqual(sorted(n for n, _, _ in disk.listing()), sorted(["SLANGIDE"] + list(dist.X1_D88_SYSTEM)))
+        folder_start = disk.find(None, "SLANGIDE", folder=True)[3]
+        self.assertEqual(len(disk.chain(folder_start)) * 32, dist.X1_D88_FOLDER_ENTRIES)
+        with self.assertRaisesRegex(dist.DistError, "the system disk: no SC.COM"):
+            self.gather(self.make_disk(root_files=[f for f in self.keep if f[0] != "SC.COM"]))
+
+    def test_stops_on_samples_files(self):
+        # samples-x1/ in a copy of the tree: MUSIC.SL's file missing, or a
+        # file that is neither a sample nor read by one
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name in ("dist", "manual", "manual-x1", "samples-x1"):
+                shutil.copytree(ROOT / name, root / name)
+            shutil.copy(ROOT / "LICENSE", root / "LICENSE")
+            gather = lambda: dist.gather_x1(root, self.com, self.dat, self.include, self.version,
+                                            self.system, self.make_vhd, WHEN)
+            gather()
+            (root / "samples-x1/SE.AKX").unlink()
+            with self.assertRaisesRegex(dist.DistError, r"samples-x1/SE\.AKX: missing"):
+                gather()
+            shutil.copy(ROOT / "samples-x1/SE.AKX", root / "samples-x1/SE.AKX")
+            for stray in ("TUNE.DAT", "SLANGIDE.DAT", "GRAPH.LIB"):         # (also a name the
+                (root / "samples-x1" / stray).write_bytes(b"\0")         #  package has itself)
+                with self.assertRaisesRegex(dist.DistError, rf"samples-x1/{re.escape(stray)}: not a sample"):
+                    gather()
+                (root / "samples-x1" / stray).unlink()
+
+    def test_the_d88_holds_its_samples_or_stops(self):
+        import d88
+        others = [f for f in self.keep if f[0] != "LD.BIN"]
+        free = len(d88.Disk(self.make_disk(root_files=others)).free())
+        filler = ("LD.BIN", bytes(1024 * (free - 280)))         # a kept file: leaves less than the folder needs
+        with self.assertRaisesRegex(dist.DistError, "SLANGIDE.D88: not enough room"):
+            self.gather(self.make_disk(root_files=[filler] + [f for f in self.keep if f[0] != "LD.BIN"]))
+
+    def test_ldsys(self):
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            (work / "ldsys.d88").write_bytes(self.system)
+            with zipfile.ZipFile(work / "ldsys_163.zip", "w") as package:
+                package.writestr("ldsys.d88", self.system)
+            for given in ("ldsys.d88", "ldsys_163.zip"):
+                self.assertEqual(dist.ldsys(work / given), self.system, given)
+            changed = bytearray(self.system)
+            changed[0x1000] ^= 1
+            (work / "ldsys.d88").write_bytes(changed)
+            with zipfile.ZipFile(work / "ldsys_163.zip", "w") as package:
+                package.writestr("ldsys.d88", bytes(changed))
+            for given in ("ldsys.d88", "ldsys_163.zip"):
+                with self.subTest(given), self.assertRaisesRegex(dist.DistError, "SHA-256"):
+                    dist.ldsys(work / given)
+            with self.assertRaises(dist.DistError):
+                dist.ldsys(work / "none.d88")
+
+    def test_version_and_notices(self):
+        with self.assertRaisesRegex(dist.DistError, "not of version"):
+            dist.gather_x1(ROOT, self.com, self.dat[:4] + b"9.9.9\0\0\0" + self.dat[12:], self.include,
+                           self.version, self.system, self.make_vhd, WHEN)
+        files = self.gather()
+        for name in (ROOT / "dist/x1/notices.txt").read_text().split():
+            self.assertIn(name, files)
+            self.assertIn(name, files["README.md"].decode("utf-8"), name)
+            self.assertIn(name, files["THIRD_PARTY_NOTICES.md"].decode("utf-8"), name)
+
+    def test_ldhdd_vhd(self):
+        """The fake ldhdd.py records its calls: new with the size and the
+        system disk, then add with the system's root files and the folder."""
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            fake = work / "ldhdd.py"
+            log = work / "log.txt"
+            fake.write_text("import pathlib, sys\n"
+                            f"log = pathlib.Path({str(log)!r})\n"
+                            "args = sys.argv[1:]\n"
+                            "if args[0] == 'new':\n"
+                            f"    pathlib.Path(args[1]).write_bytes(pathlib.Path({str(work / 'fat16.img')!r}).read_bytes())\n"
+                            "    log.write_text(' '.join([args[0], args[3], pathlib.Path(args[5]).name]) + '\\n')\n"
+                            "else:\n"
+                            "    names = []\n"
+                            "    for a in args[3:]:\n"
+                            "        p = pathlib.Path(a)\n"
+                            "        tag = lambda f: f'{f.name}:{sum(f.read_bytes())}'\n"
+                            "        names += [p.name + '/' + tag(c) for c in sorted(p.iterdir())] if p.is_dir() else [tag(p)]\n"
+                            f"    pathlib.Path({str(work / 'added.txt')!r}).write_text(' '.join(names))\n"
+                            "    log.write_text(log.read_text() + args[0] + ' ' + args[1] + '\\n')\n")
+            (work / "fat16.img").write_bytes(make_fat16(chain=(2,)))
+            vhd = dist.ldhdd_vhd(fake, self.system, WHEN)({"SLANGIDE.COM": b"c", "A.SL": b"a"})
+            self.assertEqual(log.read_text(), f"new {dist.VHD_SIZE} ldsys.d88\nadd --no-backup\n")
+            import d88
+            disk = d88.Disk(self.system)                                     # the VHD: every root file
+            root = " ".join(f"{n}:{sum(disk.read_file(None, n))}" for n, _, _ in sorted(disk.listing()))
+            self.assertEqual((work / "added.txt").read_text(),               # (name:sum of the bytes staged)
+                             f"{root} SLANGIDE/A.SL:{ord('a')} SLANGIDE/SLANGIDE.COM:{ord('c')}")
+            self.assertEqual(vhd, dist.grow_folder(make_fat16(chain=(2,)), "SLANGIDE", dist.VHD_FOLDER_CLUSTERS))
+            self.assertNotEqual(vhd, make_fat16(chain=(2,)))
+            fake.write_text("import sys\nprint('no room', file=sys.stderr)\nsys.exit(1)\n")
+            with self.assertRaisesRegex(dist.DistError, "ldhdd.py new: no room"):
+                dist.ldhdd_vhd(fake, self.system, WHEN)({"A.SL": b"a"})
+
+    def test_grow_folder(self):
+        image = make_fat16(chain=(2,))
+        grown = dist.grow_folder(image, "SLANGIDE", 4)
+        self.assertEqual(len(grown), len(image))
+        self.assertEqual(dist.grow_folder(grown, "SLANGIDE", 4), grown)
+        fats = [512 * (2 + k * 32) for k in range(2)]
+        self.assertEqual(grown[fats[0]:fats[0] + 512 * 32], grown[fats[1]:fats[1] + 512 * 32])
+        chain, n = [], 2
+        while n < 0xFFF8:
+            chain.append(n)
+            n = struct.unpack_from("<H", grown, fats[0] + 2 * n)[0]
+        self.assertEqual(len(chain), 4)
+        clusters = 512 * (2 + 64 + 32)
+        self.assertEqual(grown[clusters:clusters + 2048], b"\xEE" * 2048)      # the folder's own: kept
+        for c in chain[1:]:
+            self.assertEqual(grown[clusters + (c - 2) * 2048:clusters + (c - 1) * 2048], bytes(2048), c)
+        longer = dist.grow_folder(make_fat16(chain=(2, 3, 4, 5, 6)), "SLANGIDE", 4)
+        self.assertEqual(longer, make_fat16(chain=(2, 3, 4, 5, 6)))          # long enough: as it was
+        for what, image in (("no folder", make_fat16(folder=None)), ("no MBR", bytes(4096)),
+                            ("a loop", fat16_link(make_fat16(chain=(2, 3)), 3, 2)),
+                            ("out of range", fat16_link(make_fat16(chain=(2,)), 2, 0x7000))):
+            with self.subTest(what), self.assertRaises(dist.DistError):
+                dist.grow_folder(image, "SLANGIDE", 4)
+        with self.assertRaisesRegex(dist.DistError, "no room"):
+            dist.grow_folder(make_fat16(size=512 * (2 + 64 + 32) + 2048 * 2), "SLANGIDE", 4)
+        # a fixed VHD: the partition, then the 512-byte footer; a full volume
+        # stops, and nothing past the partition is a cluster
+        small = make_fat16(size=512 * (2 + 64 + 32) + 2048 * 2)
+        footer = b"conectix" + bytes(504)
+        with self.assertRaisesRegex(dist.DistError, "no room"):
+            dist.grow_folder(small + footer + bytes(2048 * 4), "SLANGIDE", 4)
+        room = make_fat16(size=512 * (2 + 64 + 32) + 2048 * 4)
+        grown = dist.grow_folder(room + footer, "SLANGIDE", 4)
+        self.assertEqual(grown[-512:], footer)
+        bad = bytearray(room + footer)
+        struct.pack_into("<I", bad, 0x1CA, len(bad) // 512 - 1)          # the partition over the footer
+        with self.assertRaisesRegex(dist.DistError, "within the disk"):
+            dist.grow_folder(bytes(bad), "SLANGIDE", 4)
+        with self.assertRaisesRegex(dist.DistError, "chain is broken"):       # the folder at cluster 1
+            dist.grow_folder(make_fat16(chain=(1,)), "SLANGIDE", 4)
+        differ = bytearray(make_fat16(chain=(2,)))
+        struct.pack_into("<H", differ, 512 * (2 + 32) + 2 * 3, 0xFFFF)          # cluster 3: used in FAT 2 only
+        with self.assertRaisesRegex(dist.DistError, "two FATs differ"):
+            dist.grow_folder(bytes(differ), "SLANGIDE", 4)
+        hidden = bytearray(make_fat16(chain=(2,)))
+        root = 512 * (2 + 64)
+        hidden[root + 32:root + 64] = hidden[root:root + 32]                  # after the end marker:
+        hidden[root:root + 32] = bytes(32)                                     #  LSX does not see it
+        with self.assertRaisesRegex(dist.DistError, "no folder"):
+            dist.grow_folder(bytes(hidden), "SLANGIDE", 4)
+
+    def test_the_package(self):
+        with tempfile.TemporaryDirectory() as work:
+            x1 = {"com": self.com, "dat": self.dat, "include": self.include, "system": self.system,
+                  "make_vhd": self.make_vhd}
+            first = dist.make(ROOT, Path(work) / "a", None, WHEN, x1=x1)
+            second = dist.make(ROOT, Path(work) / "b", None, WHEN, x1=x1)
+            self.assertEqual(first.name, f"SLANGIDE-X1-{self.version}.zip")
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with zipfile.ZipFile(first) as package:
+                self.assertIn(f"SLANGIDE-X1-{self.version}/SLANGIDE/SLANGIDE.COM", package.namelist())
+
+
+def make_fat16(folder="SLANGIDE", chain=(2,), size=2 * 1024 * 1024):
+    """A raw disk: an MBR whose first partition (from sector 1) is FAT16 (512-byte
+    sectors, 4 per cluster, two FATs of 32 sectors, a root of 512) with the
+    folder in the root on the clusters chain (None: no folder)."""
+    data = bytearray(size)
+    struct.pack_into("<II", data, 0x1C6, 1, size // 512 - 1)
+    data[510:512] = b"\x55\xAA"
+    b = 512
+    struct.pack_into("<HBHBHHBH", data, b + 11, 512, 4, 1, 2, 512, 0, 0xF8, 32)
+    struct.pack_into("<I", data, b + 32, size // 512 - 1)
+    data[b + 54:b + 62] = b"FAT16   "
+    fats = [b + 512 * (1 + k * 32) for k in range(2)]
+    for at in fats:
+        struct.pack_into("<HH", data, at, 0xFFF8, 0xFFFF)
+        for a, n in zip(chain, list(chain[1:]) + [0xFFFF]):
+            struct.pack_into("<H", data, at + 2 * a, n)
+    root = b + 512 * (1 + 64)
+    if folder:
+        data[root:root + 11] = folder.ljust(11).encode()
+        data[root + 11] = 0x10
+        struct.pack_into("<H", data, root + 26, chain[0])
+    clusters = root + 512 * 32
+    for c in chain:                                      # (the folder's entries: some bytes)
+        data[clusters + (c - 2) * 2048:clusters + (c - 1) * 2048] = b"\xEE" * 2048
+    for c in range(10, 14):                              # (old bytes in free clusters)
+        if clusters + (c - 1) * 2048 <= size:
+            data[clusters + (c - 2) * 2048:clusters + (c - 1) * 2048] = b"\x55" * 2048
+    return bytes(data)
+
+
+def fat16_link(image, a, b):
+    """image with cluster a's entry b in both FATs (make_fat16's)."""
+    data = bytearray(image)
+    for k in range(2):
+        struct.pack_into("<H", data, 512 * (2 + k * 32) + 2 * a, b)
+    return bytes(data)
+
+
+def libpack_runtime():
+    import libpack
+    return libpack.runtime_dir()
+
+
+def build_tool():
+    import build
+    return build
 
 
 if __name__ == "__main__":

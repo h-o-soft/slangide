@@ -1,105 +1,180 @@
 # SLANG IDE の開発
 
-SLANG IDE（ZX Spectrum Next の上で SLANG のプログラムを書き、コンパイルし、走らせ、NEX にする IDE）をビルドし、試験し、配布 zip を作るための覚え。使う人向けの説明は、リポジトリの最上位の `README.md`（`manual/README.md` から作る）。
+SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集・コンパイル・実行し、NEX や COM を生成する統合開発環境）をビルド・テストし、配布 ZIP を作成するための開発者向けガイドである。利用者向けドキュメントはリポジトリ最上位の `README.md`（Next / X1 の入口ページ、手動管理）および各機種向けマニュアル（`manual/README.md`、`manual-x1/README.md`）を参照する。
 
-- 版: `src/version.inc`（今は 0.1.0）。ライセンス: MIT（`LICENSE`、Copyright (c) 2026 OGINO Hiroshi）。
-- 使う人の文書: `manual/`（`manual/README.md` から）。配布 zip の最上位に置く `CHANGES.md`・`THIRD_PARTY_NOTICES.md` の元は `dist/`。
-- 開発の文書: `docs/`（配置は `docs/memory-map.md`、部品ごとの覚えは `docs/editor.md`・`docs/compiler.md` など）。
+- バージョン: `src/version.inc`（現行 0.2.0）。ライセンス: MIT（`LICENSE`、Copyright (c) 2026 OGINO Hiroshi）。
+- 利用者向けドキュメント: `manual/`（`manual/README.md` 起点）。配布 ZIP 最上位に配置する `CHANGES.md`・`THIRD_PARTY_NOTICES.md` の元ファイルは `dist/`。
+- 開発者向けドキュメント: `docs/`（メモリ配置は `docs/memory-map.md`、各コンポーネントの詳細は `docs/editor.md`、`docs/compiler.md` など）。
 
-## できること
+## 主な機能
 
-- エディタ（80 桁、64K まで、自動保存とセッションの記録、文字列の検索）
-- コンパイラ（SLANG。PC の slangc の zxn と同じランタイム。`#ASM`、FLOAT、`#MODULE`、`#INCLUDE`、`#IF`）
-- 走らせて IDE へ戻る（EXTEND R）、NEX の書き出し（EXTEND W）、`//#PAGE` のデータ、ファイラー（EXTEND L）
-- 見本 15 本（`samples/`）
+- エディタ（80 桁表示、最大 64KB、自動保存・セッション記録、文字列検索）
+- コンパイラ（SLANG。PC 版 `slangc` の `zxn` ターゲットと同一ランタイムを使用。`#ASM`、`FLOAT`、`#MODULE`、`#INCLUDE`、`#IF` に対応）
+- プログラムを実行して IDE へ復帰（`EXTEND R`）、単独起動 NEX 書き出し（`EXTEND W`）、`//#PAGE` によるデータ読み込み、ファイラー（`EXTEND L`）
+- サンプル 17 本（`samples/`）
 
-## 要るもの
+## 必要な環境・ツール
 
-- Python 3.9 以降（標準ライブラリだけ）。
-- AILZ80ASM 1.0.31（https://github.com/AILight/AILZ80ASM 。`$AILZ80ASM`、`--assembler` か PATH で指す）。
-- SLANG-compiler（https://github.com/h-o-soft/SLANG-compiler ）の取り出し。IDE のランタイムは、その `runtime/` から作る。今の版は main の 7a5c4a2。置き場を環境変数 `SLANG_HOME` で指す（無ければ、道具も試験も止まる）。
+- Python 3.9 以降（標準ライブラリのみ）
+- AILZ80ASM 1.0.31（https://github.com/AILight/AILZ80ASM 。環境変数 `AILZ80ASM`、`--assembler` オプション、または `PATH` で指定）
+- SLANG-compiler（https://github.com/h-o-soft/SLANG-compiler ）のチェックアウト。IDE のランタイムはその `runtime/` から生成する。現行の基準コミットは `main` の `add1bfe`。配置先を環境変数 `SLANG_HOME` で指定する（未設定の場合、ビルドツールもテストもエラーで停止する）。
 
   ```sh
   git clone https://github.com/h-o-soft/SLANG-compiler
-  git -C SLANG-compiler checkout 7a5c4a2
+  git -C SLANG-compiler checkout add1bfe
   export SLANG_HOME=$PWD/SLANG-compiler
   ```
 
-- 試験には、さらに:
-  - 同じ取り出しで組んだ slangc と slangbuild（.NET 8 の SDK で、`$SLANG_HOME` で `dotnet build -c Release`）。IDE の結果を比べる相手。`$SLANGC` で別の slangc も指せる。
-  - C コンパイラ（`cc`。`CC` で変えられる）。試験の機械 `tests/machine.c` を組む。
-- CSpect で見るときだけ: CSpect と NextZXOS のカードのイメージ（`docs/emulator-check.md`。置き場は `ZXN`）。
+  - `da649ac` より古いチェックアウト（サンプル `INPUT.SL`・`SPR16.SL` が使用する `CLS`、`SPR_UPDATE`、1 行入力が未実装のもの）では、`tools/build.py` が `the runtime is older than SLANG-compiler da649ac` で停止する。
+  - X1 版のビルド（`--host x1`、および `tools/dist.py --host x1`）は、`768821d` より古いチェックアウト（`FOPEN` が FCB の 14〜15 バイト目を 0 クリアせず、`FREAD` 後に同一番号で別ファイルを開くとルートフォルダを参照してしまうもの）では `FOPEN leaves FCB+14-15: the runtime is older than SLANG-compiler 768821d` で停止する。
+  - 同じく X1 版のビルドは、`d0dd95c` より古いチェックアウト（`INKEY(0)` が押し続けているキーを返し続けるのが LSX-Dodgers 1.62c のときだけで、1.63 では押した 1 回しか返らないもの）では `INKEY(0) reads a key held on LSX-Dodgers 1.62c only: the runtime is older than SLANG-compiler d0dd95c` で停止する。
 
-## 組み立て
+- テスト実行時に追加で必要なもの:
+  - 同一チェックアウトからビルドした `slangc` および `slangbuild`（`add1bfe` は .NET 10 SDK を用い、`$SLANG_HOME` で `dotnet build -c Release` を実行する。テストは `bin/Release/net*/` の新しい方を使用する）。IDE の出力と比較する基準として用いる。環境変数 `SLANGC` で別の `slangc` を指定することもできる。
+  - C コンパイラ（既定は `cc`、環境変数 `CC` で変更可能）。テスト用エミュレータ `tests/machine.c` のビルドに使用する。
+- CSpect で動作確認する場合のみ: CSpect 本体と NextZXOS の SD カードイメージ（`docs/emulator-check.md`、配置先は環境変数 `ZXN`）。
+
+## ビルド
 
 ```sh
 AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/build.py
 ```
 
-- 出力: `build/sd/SLANGIDE/SLANGIDE.NEX`。部品ごとの大きさ: `build/sizes.json`。
-- ランタイムは `$SLANG_HOME/runtime`。`--runtime` か `$SLANG_RUNTIME` で別の所も指せる（`docs/libpack.md`）。
+- 出力先: `build/sd/SLANGIDE/SLANGIDE.NEX`。各コンポーネントのサイズは `build/sizes.json` に記録される。
+- ランタイムの参照元は既定で `$SLANG_HOME/runtime`。`--runtime` オプションまたは環境変数 `SLANG_RUNTIME` で変更できる（`docs/libpack.md`）。
 
-## 試験
+## テスト
 
 `tests/README.md` を参照。
 
-## 配布 zip を作る
+## ソースコード構成
+
+- `src/common/`: ホスト共通コンポーネント（`editor/`、`compiler/`）。
+- `src/zxn/`: ZX Spectrum Next 専用コード。`layout.inc`（アドレスおよびページ定義）、`kernel/`、`boot/`、`demo/`、`host/`（ホスト依存の下位層。エディタのメモリウィンドウ・キー・画面は `ehost*.inc`、コンパイラのメモリウィンドウ・バンク切り替え・出力・テキスト読み込み・行アドレステーブルは `chost*.inc`、Next 専用カーネル API は `kapi_host.inc`）、`export/`（NEX 書き出しおよび `//#PAGE` データ処理）。
+- `src/kapi.inc`（両ホスト共通のカーネル API 定義）と `src/version.inc` は Next / X1 双方で共用する。
+- 各コンポーネントは `INCLUDE "layout.inc"` や `INCLUDE "host/..."` のようにファイル名のみで参照し、`tools/build.py` がビルド出力フォルダ、`src/zxn`、`src` の順に検索する。`host/` のインクルードファイルは元のコード位置へそのまま展開されるため、配置順を変更すると生成バイナリのバイト列が変化する。
+- コンポーネント内ではメモリウィンドウ等のアドレスを即値で記述せず、`layout.inc` のシンボル（`WIN_BASE`、`WIN_HI`、`TWIN6_*`、`CDATA_BASE`、`COMP_BASE`、`OVL_BASE`）を使用する。`build.py` がこれらが 8KB 境界に揃っているかを検証する。
+- ターゲット一覧は `targets/targets.json` で管理する（`docs/compiler.md` の「処理の流れ」0 番を参照）。
+- X1 版（開発中）: `src/x1/`（`layout.inc`、`kernel/`、`demo/`、`host/kapi_host.inc`）。`python3 tools/build.py --host x1` で `build/x1/SLANGIDE.COM` と `SLANGIDE.DAT` を生成する。テストは `tests/x1/`（X1 用テストエミュレータ `x1machine.c`）。詳細は `docs/x1.md`。
+
+## リファクタリング時のバイナリ一致検証
+
+ファイル配置やシンボル名の変更のみを行うリファクタリングでは、ビルド生成物および IDE がコンパイルする実行イメージが変更前とバイト単位で完全一致するはずである。これを確認するための仕組みを備えている。
+
+- `tools/build.py` は、NEX と各コンポーネント・フォント・SLB の SHA-256 を `build/hashes.json`（`--output` 指定先）へ書き出す。
+- 環境変数 `SLANGIDE_IMAGE_LOG=<ファイル>` を指定してテストを実行すると、IDE がコンパイルした実行イメージと `EXTEND W` が出力した NEX の SHA-256 を、テスト名・連番・種別とともに 1 行 1 件の JSONL 形式で追記する（未設定時は何もしない）。
+
+```sh
+python3 tools/build.py --output build/before   # 変更前
+SLANGIDE_IMAGE_LOG=$PWD/build/before-images.jsonl python3 -B -m unittest discover -s tests
+# 変更後も同様に取得し、hashes.json と .jsonl を diff で比較する
+```
+
+- 比較用の基準ファイルはコミットしない（`build/` 配下に置き、ファイル名に取得元のバージョン等を明記する）。
+- 記録対象は、コンパイル成功時（コンパイラの `C_COMPILED`）における ORG〜ランタイム末尾および `#MODULE` コード、ならびに `EXTEND W` による NEX 書き出し完了時（エディタの `E_WRITENEX_DONE`）の NEX イメージである。いずれのラベルも機械語バイト列に影響しない。
+
+### 記録機能のない古いバージョンと比較する手順
+
+`hashes.json` や `SLANGIDE_IMAGE_LOG` が導入される前の古いバージョンと比較する場合は、次の手順で記録機構のみを移植してから比較する。
+
+1. 比較対象の古いコミットから作業用ブランチを作成する。
+2. 記録に必要な要素を移植する。対象は `tools/build.py` の `hashes.json` 出力処理、`tests/harness.py` と `tests/machine.c` の記録処理（`SLANGIDE_IMAGE_LOG`、`nx_log_at`）、および 2 つのラベル（コンパイラの `C_COMPILED` とエディタの `E_WRITENEX_DONE`）である。
+3. `git cherry-pick` を用いる場合は、以下のコミットを古い順に適用する。
+   - `545101e`（`tools/build.py` の `hashes.json`、および `tests/harness.py` の `IMAGE_LOG`・`log_image` 等）
+   - `da149ce`、`ab59578`、`49506a3`、`0ddb530`、`c83858b`（記録ポイントとラベル）
+   - コンフリクトが生じた箇所は、記録機構の行のみ新しい側を採用し、それ以外は古いバージョンのコードを維持する。
+4. 0.1.0 以前のディレクトリ構成（`src/compiler/`・`src/editor/`）では、2 つのラベルを旧ファイル構成へ手動追加する。新しい配置のファイル（`src/zxn/export/nexout.inc` 等）は追加しない。
+   - `C_COMPILED`: `src/compiler/COMP.ASM` の `CALL C_MAP` の直後
+   - `E_WRITENEX_DONE`: `src/editor/EFILE.ASM` の `E_WRITENEX` 内、`CALL E_SAVEFILE_SYNC` と `JR C,E_WRITENEX_FAIL` の直後（`LD HL,E_MSG_WROTE` の直前）
+5. ラベル追加後のビルド結果が追加前と `hashes.json` 上でバイト一致することを確認し、新旧双方に存在するテストの記録同士を比較する（新しく追加されたテストの記録は旧版に存在しないため除外する）。
+
+## 配布 ZIP の作成
+
+Next 用（既定）と X1 用（`--host x1`）の 2 種類を生成できる。
 
 ```sh
 AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/dist.py
 ```
 
-- 出力: `build/dist/SLANGIDE-<版>.zip` と、SHA-256 の一覧 `build/dist/SLANGIDE-<版>.sha256`。
-- コミットしていない変更があると止まる（試すときだけ `--allow-dirty`。名前に `-dirty` が付く）。
-- 中身: 最上位に `README.md`・`README.en.md`（`manual/` の同じ名前のもののリンクに `manual/` を付けたもの）、`LICENSE.txt`、`THIRD_PARTY_NOTICES.md`、`LICENSE-SLANG.txt`・`LICENSE-APACHE-2.0.txt`（`dist/` の同じ名前のもの。SLANG-compiler の `LICENSE`・`LICENSE-APACHE-2.0.txt` をそのまま写したもので、ランタイムの元を替えたら写し直す。`tests/test_dist.py` が `$SLANG_HOME` のものと比べる）、`CHANGES.md`。`SLANGIDE/`（SD の `C:/SLANGIDE/` に写すもの: NEX、見本、見本が `//#PAGE` で読むデータ、`ARKOS.TXT`）。`manual/`（`.md` と `images/` の写真）。
-- 欠けていると止まるもの: 見本が読むデータ、見本でも見本のデータでもないファイルが `samples/` にある、マニュアルのページやリンク切れ、どのページも使っていない写真、`dist/notices.txt` の表示のファイルとその名前（README と THIRD_PARTY_NOTICES）、Apache 2.0 の全文、版（`dist/CHANGES.md` の節、NEX の題）。
+- 出力先: `build/dist/SLANGIDE-<バージョン>.zip` および SHA-256 一覧 `build/dist/SLANGIDE-<バージョン>.sha256`。
+- 未コミットの変更がある場合はエラーで停止する（試作時のみ `--allow-dirty` を指定でき、ファイル名に `-dirty` が付与される）。
+- 収録内容:
+  - 最上位: `README.md`、`README.en.md`（`manual/` の同名ファイルからリンク先に `manual/` を付加して生成）、`LICENSE.txt`、`THIRD_PARTY_NOTICES.md`、`LICENSE-SLANG.txt`、`LICENSE-APACHE-2.0.txt`、`CHANGES.md`
+    - `LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` は `SLANG-compiler` の `LICENSE` と `LICENSE-APACHE-2.0.txt` を `dist/` へコピーしたものである。ランタイムの参照元を更新した場合はコピーし直す（`tests/test_dist.py` が `$SLANG_HOME` 側と一致するか検証する）。
+  - `SLANGIDE/`（SD カードの `C:/SLANGIDE/` へコピーするファイル群）: `SLANGIDE.NEX`、サンプルプログラム、サンプルが `//#PAGE` で読み込むデータファイル、`ARKOS.TXT`
+  - `manual/`: マニュアル（`.md`）と `images/` 配下のスクリーンショット
+- ビルド時チェック項目（以下のいずれかに該当するとエラーで停止する）:
+  - サンプルが参照するデータファイルが不足している
+  - サンプル本体でもサンプル用データでもない不要なファイルが `samples/` に混入している
+  - マニュアルのページ不足、リンク切れ、またはどのページからも参照されていないスクリーンショットが存在する
+  - `dist/notices.txt` に記載されたライセンス・表記ファイルや、README・`THIRD_PARTY_NOTICES.md` 上の表記、Apache 2.0 全文が不足している
+  - バージョン整合性（`dist/CHANGES.md` の該当セクション、NEX 起動タイトル表示）が一致しない
 
-### 版を上げる・公開する
+### X1 用配布 ZIP
 
-1. `src/version.inc` の `DB "n.n.n"` を書き替える（起動の画面の題と zip の名前が変わる）。
-2. `dist/CHANGES.md` に `## n.n.n` の節を足す。
-3. リポジトリの URL（https://github.com/h-o-soft/zxslang）は、`manual/README.md` と `manual/README.en.md` の「リポジトリ:」「Repository:」の行（それぞれ 1 か所）。変えたら `--readme` で最上位も作り直す。
-4. コミットしてから `tools/dist.py`。zip は GitHub の Release に置く。
-- 公開した後は、文書だけ直すときも版を上げる（同じ版の zip を中身違いで 2 つ出さない）。
+```sh
+AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host x1 --ldsys ldsys_163.zip --ldhdd /path/to/ldhdd.py
+```
+
+- 外部依存ファイル（リポジトリには含めない）:
+  - `ldsys_163.zip`（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) 1.63 の Release。展開済みの `ldsys.d88` でも可。1.62c の `dsys_162c.zip` は非対応）。`ldsys.d88` の SHA-256 が `tools/dist.py` の `LDSYS_SHA256` と一致しない場合は停止する。
+  - LD-hdd の `ldhdd.py`（[ho-ogino/LD-hdd](https://github.com/ho-ogino/LD-hdd) の `ld-hddboot/`）。VHD イメージの生成に使用する。
+- 出力先: `build/dist/SLANGIDE-X1-<バージョン>.zip` および `.sha256`。X1 用ビルド中間物は `build/dist/build-x1/` に置かれる。
+- 収録内容: `README.md`（`manual-x1/README.md` をそのまま配置）、`CHANGES.md`、`THIRD_PARTY_NOTICES.md`（`dist/x1/`）、`SAMPLES.md`（`samples-x1/README.md`）、ライセンスファイル 6 種（`dist/x1/notices.txt`）、`SLANGIDE/`（COM・DAT・`.LIB` 8 ファイル・`samples-x1/` のサンプル）、`manual/`（共通操作の参照先となる Next マニュアル）、`SLANGIDE.D88`、`SLANGIDE.VHD`（`docs/x1.md` の「配布」を参照）。
+- X1 固有のチェック項目（Next 共通項目に加えて以下を検証し、不備があれば停止する）:
+  - `.LIB` が `SLANGIDE.DAT` 内のパッケージと一致しない、または DAT のバージョンが一致しない
+  - システムディスクに `X1_D88_SYSTEM` が含まれていない
+  - D88 イメージに `X1_D88_SAMPLES` まで収まりきらない
+  - `ldhdd.py` の実行が失敗した
+- VHD は `ldhdd.py` の実行後に `\SLANGIDE` フォルダを 4 クラスタへ拡張する（`grow_folder`。理由は `docs/x1.md` の「配布」を参照）。
+- VHD は `ldhdd.py` が生成するため、同一コミットから作成しても完全に同一バイト列になるとは限らない（それ以外のファイルは再現性がある）。
+
+### バージョン更新とリリース手順
+
+1. `src/version.inc` の `DB "n.n.n"` を更新する（起動画面のタイトルと配布 ZIP 名に反映される）。
+2. `dist/CHANGES.md` に `## n.n.n` セクションを追加する。
+3. リポジトリ URL（`https://github.com/h-o-soft/slangide`）は、`manual/README.md`・`manual/README.en.md` および最上位 `README.md`・`README.en.md` の「リポジトリ:」「Repository:」行に記載されている。
+4. 変更をコミットしたうえで `tools/dist.py` を実行し、生成した ZIP を GitHub Release へ公開する。
+- 公開後にドキュメントのみ修正する場合も必ずバージョン番号を上げる（同一バージョンの ZIP を異なる内容で再配布しない）。
 
 ### 最上位の README.md と README.en.md
 
-- リポジトリの最上位の `README.md`・`README.en.md` は、`manual/README.md`・`manual/README.en.md` から作る（リンクに `manual/` を付けるだけ）。手で直さない。
-- `manual/README.md` か `manual/README.en.md` を直したら `python3 tools/dist.py --readme` で作り直す。食い違っていると `tests/test_dist.py` が落ちる。
-- 日本語と英語は一緒に直す。見出しの並び、表の行の数、コード、リンクと写真の行き先、`【URL 未定】` の数が違うと、`tools/dist.py` が止まる。ほかのマニュアルは、今は日本語だけ（英語の README にそう書いてある）。
+- リポジトリ最上位の `README.md` と `README.en.md` は、Next と X1 の 2 機種への入口ページとして手動で管理し、各機種向けマニュアル（`manual/README*.md`、`manual-x1/README.md`）へ誘導する。
+- Next 用配布 ZIP 最上位の README は、`manual/README*.md` からリンク先に `manual/` を付加して自動生成する。
+- 日本語版と英語版は常に同時に更新する。最上位 2 ファイルの構造一致およびリポジトリ内リンクの有効性は `tests/test_dist.py` が検証する。`manual/` の日英 2 ファイルは見出し構成・表の行数・コードブロック・リンク先・スクリーンショット参照先・`【URL 未定】` の件数が一致しない場合 `tools/dist.py` がエラーで停止する。その他のマニュアルページは現時点で日本語のみ提供している（英語版 README にその旨を明記）。
 
-## 移し入れたもの・権利
+## サードパーティ製コード・権利表記
 
-- 配布 zip に入るもの（SLANG のランタイム、z80float、字、見本のデータ、Arkos の再生部）は `dist/THIRD_PARTY_NOTICES.md`。
-- 配布 zip に入らないもの:
+- 配布 ZIP に含まれるサードパーティ著作物（SLANG ランタイム、z80float、フォント、サンプルデータ、Arkos プレイヤー）は `dist/THIRD_PARTY_NOTICES.md` に記載する。
+- 配布 ZIP には含まれないもの:
   - `tests/vendor/`: superzazu/z80（Nicolas Allemand、MIT）。`tests/vendor/LICENSE` を参照。
-  - `tools/font.py` と、`tests/machine.c` の元になったコードは、LSX-Dodgers Next（MIT）から写した。
-  - 組み立てに使う AILZ80ASM は、リポジトリにも配布 zip にも入れない。
+  - `tools/font.py` および `tests/machine.c` のベースコードは、LSX-Dodgers Next（MIT）から流用した。
+  - ビルドに使用する AILZ80ASM は、リポジトリにも配布 ZIP にも含めない。
 
 ## マニュアルの書き方
 
-`manual/` は、ZX Spectrum Next を知っている人が読む前提で書く。
+`manual/` は、ZX Spectrum Next の基礎知識を持つ利用者を想定して記述する。
 
-- です・ます調。表の中の短い説明は「〜する」や体言止めでよい。
-- よく使われているカタカナ語は、そのまま使う（アドレス、コメント、ローカル変数、マップ、コピーなど）。README にある言葉は README に合わせる（見本、走らせる、ファイルの一覧、メモリのページ、配布 zip）。
-- Next の機能の固有の名前は原語で書く（Copper、Layer 2）。スプライト・タイルマップのような、ふつうに使うカタカナ語はそのまま。
-- 表の見出しは「理由」「理由・対策」「内容」のように短い漢語にする（「わけ」「わけと、すること」「見せるもの」は使わない）。
-- 見本の絵（`SPR.SPR` のパターン 0）は Positive Possum。「ポッサム」と書く。
-- 言い換えの括弧は、読み手が知らない言葉にだけ付ける。Z80、NEX、ULA、MMU、NextReg、Layer 2 は説明しない。SLANG IDE だけの言葉は、初めて出るところで 1 回だけ説明する。
-- 開発の話は書かない。PC 版との違いのような、使う人に要る話は書く。
-- 書いてあることは、ソース・試験・CSpect で今の IDE と合っているかを確かめる。手順はその順に押して確かめる。
-- 画面に出るメッセージは、そのまま `コード` で書く。
-- `tests/test_manual.py` が、manual/ の全部のページ（`DONE` の一覧）に開発の言葉や前の言葉づかいが残っていないかを見る。ページを足したら `DONE` にも足す（足さないと試験が落ちる）。中のプログラムのうち、`MAIN()` があって `...` で省いていないものは、`tests/test_samples.py` がコンパイルする。
+- 文体はです・ます調とする。表内の短い説明は「〜する」や体言止めでもよい。
+- 標準的な IT 用語（サンプル、実行、バージョン、エラー、メッセージ、ビルド、テスト、アドレス、コメント、ローカル変数、コピー、シンボルテーブル、クロック、マップ、バイアス、配布 ZIP など）を自然に使い、無理な和語言い換えを避ける。
+- Next の固有機能名は原語で書く（Copper、Layer 2 など）。スプライト・タイルマップのような定着したカタカナ語はそのまま使用する。
+- 表の見出しは「理由」「理由・対策」「内容」のように簡潔な表現にする（「わけ」「わけと、すること」「見せるもの」のような表現は避ける）。
+- サンプル画像（`SPR.SPR` のパターン 0）のキャラクターは Positive Possum であり、「ポッサム」と表記する。
+- 補足用の括弧書きは、読者が知らない可能性がある用語にのみ付ける。Z80、NEX、ULA、MMU、NextReg、Layer 2 は説明不要とする。SLANG IDE 固有の用語は初出時に 1 回だけ説明する。
+- 内部の開発事情は書かず、PC 版 `slangc` との違いなど利用者に必要な情報のみを記載する。
+- 記載内容はソースコード・テスト・CSpect で最新の IDE 動作と一致することを確認し、操作手順は実際にその順番でキーを押して検証する。
+- 画面に表示されるメッセージは実機表記のまま `コード` 形式で書く。
+- `tests/test_manual.py` は、`manual/` の全ページ（`DONE` リスト）および `manual-x1/README.md` に開発用内部語や不自然な旧表現が残っていないかを検証する。新しいマニュアルページを追加した場合は `DONE` にも追加する（未登録だとテストが失敗する）。また、マニュアル内のコードブロックのうち `MAIN()` を含み `...` による省略がないものは、`tests/test_samples.py` によって自動コンパイル検証される。
 
-## スプライトの絵を PNG で直す
+## スプライト画像の PNG 編集
 
-`tools/sprpng.py` で、`.SPR`（8 ビット、16 × 16、1 パターン 256 バイト）のパターンを PNG に書き出し、直した PNG を戻せる。
+`tools/sprpng.py` を使うと、`.SPR`（8 ビット、16×16、1 パターン 256 バイト）のパターンを PNG に書き出し、編集後に `.SPR` へ書き戻すことができる。
 
 ```sh
 python3 tools/sprpng.py export samples/SPR.SPR 0 possum.png --scale 8
 python3 tools/sprpng.py import samples/SPR.SPR 0 possum.png
 ```
 
-- 色は Next のスプライトの既定のパレット（1 バイト RRRGGGBB）。透明の色 E3H は、PNG では alpha 0。
-- 戻すときは、16 × 16 か、その整数倍（k × k の区画ごとに 1 色）の PNG。パレットに無い色、半透明、区画の中で色が混ざっている所があれば、何も書かずに止まる（近い色には寄せない）。
-- `--snap [N]`（N は 1〜8。省くと 2）を付けると、どのチャンネルも N 以内でパレットの色に近い色を、その色として戻す。絵を描くソフトのカラープロファイルで、色が 1 ほどずれたときに使う。寄せた色と点の数を、1 色ずつ出す（`Snapped (181,109,0) -> (182,109,0) ACH: 68 dots`）。N より離れた色があれば、`--snap` を付けても止まる。パレットの段は 36 以上離れているので、どの色に寄せるかは迷わない。
+- 色は Next スプライトの既定パレット（1 バイト RRRGGGBB）を使用する。透明色 `E3H` は PNG 上で alpha 0 として扱う。
+- インポート対象の PNG は 16×16 またはその整数倍（k×k のブロック単位で単色）でなければならない。パレットに存在しない色、半透明ピクセル、ブロック内の混色がある場合は何も書き込まずにエラーで停止する（自動的に近似色へ丸めない）。
+- `--snap [N]`（N は 1〜8、省略時は 2）を指定すると、各 RGB チャンネルの差が N 以内でパレット色に一致する色を対象パレット色へ吸着させてインポートできる。ペイントソフトのカラープロファイル等で色値が 1 程度ずれた場合に使用する。吸着した色とドット数は色ごとに出力される（例: `Snapped (181,109,0) -> (182,109,0) ACH: 68 dots`）。N を超えて離れた色がある場合は `--snap` 指定時でもエラー停止する。パレットの階調間隔は 36 以上あるため、吸着先が一意に決まる。

@@ -3,7 +3,7 @@
 A module's code is compiled at its window's addresses into its 8K page;
 ZXN_MODULE(n) maps module n's page into its window. The chains of forward
 references are kept apart per module and filled at the link with the
-module's page mapped (src/compiler/MODULE.ASM).
+module's page mapped (src/common/compiler/MODULE.ASM).
 """
 import os
 import subprocess
@@ -14,10 +14,10 @@ from pathlib import Path
 from harness import build, setup
 from test_nex import NexBase
 from test_editor import STEPS
-from harness import SLANG_HOME, SLANGC
+from harness import SLANG_HOME, SLANGC, dotnet_tool
 from test_compiler import CompilerMachine, errors, parse_map
 
-SLANGBUILD = SLANG_HOME / "src/SLANGCompiler.Build/bin/Release/net8.0/slangbuild"
+SLANGBUILD = dotnet_tool("SLANGCompiler.Build", "slangbuild")
 
 
 def setUpModule():
@@ -211,9 +211,54 @@ SAY(N) ARRAY T[1]; BEGIN T[0] = T[0] + N; PRINT("N=", N, " T=", T[0], /); END;
         self.assertEqual(run.text, "N=3 T=3\rN=4 T=7\r")
         self.assertGreaterEqual(run.map["areas"]["WORK"][0], 0xD000)
 
+    def test_an_array_at_a_runtime_name(self):
+        # a[i][j] at a runtime name keeps its row
+        # stride in a module (its uses are on the runtime name's chain)
+        run = self.compile_run("""CONST __STACKTOP = $C000;
+WORK $A000;
+ARRAY WORD A[9][3]:PRT, BYTE B[3]:FPOW;
+MAIN()
+BEGIN
+  ZXN_MODULE(0);
+  PRINT(&A[1][0] - &A[0][0], " ", &A[2][1] - &A[0][0], " ", ROWS(), " ", BM(), /);
+END;
+#MODULE $C000 PAGE 40
+ROWS() BEGIN RETURN &A[2][1] - &A[1][0]; END;
+BM() BEGIN RETURN &B; END;
+#END
+""")
+        # their V rows at the linked addresses; B is at FPOW,
+        # which only the module uses:
+        # FPOW's piece is linked for it, the module returns that address
+        self.assertEqual(run.map["V"]["A"][0], run.map["R"]["PRT"][0])
+        self.assertNotIn("FPOW", run.map["R"])                  # (no use in the main program)
+        b = run.map["V"]["B"][0]
+        self.assertEqual(run.text, f"8 18 10 {b}\r", "\n".join(run.screen.splitlines()[:8]))
+        self.assertNotEqual(b, run.map["V"]["A"][0])
+
     def test_chains(self):
         run = self.compile_run(CHAINS)
         self.assertEqual(run.text, "A43\rB1115\r", "\n".join(run.screen.splitlines()[:14]))
+
+    def test_const_lists_across_modules(self):
+        # a CONST [list] the main program uses before a module that
+        # defines it (#END fills the main chain), and one a module uses
+        # before the main program defines it (the link fills the module's)
+        run = self.compile_run("""CONST __STACKTOP = $C000;
+WORK $A000;
+MAIN()
+BEGIN
+  ZXN_MODULE(0);
+  PRINT(MEM[EARLY + 1], " ", FM(), " ", MEM[LATE + 2], " ", T2(), /);
+END;
+#MODULE $C000 PAGE 40
+FM() BEGIN RETURN MEM[LATE] + MEM[EARLY]; END;
+CONST EARLY = [5, 6];
+#END
+CONST LATE = [7, 8, 9];
+T2() BEGIN RETURN MEM[EARLY] + MEM[LATE + 1]; END;
+""")
+        self.assertEqual(run.text, "6 12 9 13\r", "\n".join(run.screen.splitlines()[:14]))
 
     def test_windows(self):
         self.assertEqual(self.compile_run(WINDOWS).text, "7\r6\r")
@@ -488,10 +533,11 @@ class ModuleErrors(CompilerMachine):
             self.assertEqual(errors(run), [(line, error)], text)
 
     def test_zxn_module_from_a_module(self):
-        base = ("CONST __STACKTOP = $A000;\nWORK $9800;\nMAIN() BEGIN ZXN_MODULE(0); END;\n"
+        base = ("CONST __STACKTOP = $A000;\nWORK $9800; VAR SW:ZXN_MODULE;\nMAIN() BEGIN ZXN_MODULE(0); END;\n"
                 "#MODULE $C000 PAGE 40\nA() BEGIN {a} END;\n#END\n"
                 "MF() BEGIN ZXN_MODULE(0); END;\n")
-        for a in ("ZXN_MODULE(0);", "MF();", "#ASM\n CALL ZXN_MODULE\n#END\n"):
+        for a in ("ZXN_MODULE(0);", "MF();", "#ASM\n CALL ZXN_MODULE\n#END\n",
+                  "#ASM\n CALL _V_SW\n#END\n"):              # (a VAR at it)
             self.power_on()
             run = self.compile_run(base.replace("{a}", a))
             self.assertEqual(errors(run),

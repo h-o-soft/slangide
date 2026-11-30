@@ -11,6 +11,24 @@ from harness import setup
 from test_compiler import CompilerMachine, errors
 
 
+def big_include(size, value=7, name="F"):
+    """An #INCLUDE text of exactly SIZE bytes: comment lines (CR LF), then
+    NAME() returning VALUE at its very end (in the pool's last bytes when
+    it fills the pool)."""
+    tail = f"{name}() BEGIN RETURN {value}; END;\r\n".encode()
+    body = bytearray()
+    while len(body) < size - len(tail):
+        left = size - len(tail) - len(body)
+        body += (b"// " + b"x" * min(200, left - 5) + b"\r\n") if left >= 6 else b" " * left
+    body += tail
+    assert len(body) == size
+    return bytes(body)
+
+
+# the #INCLUDE pool: 5 pages less its head (300H); a file may fill it
+INCLUDE_POOL = 5 * 0x2000 - 0x300
+
+
 def setUpModule():
     setup()
 
@@ -52,6 +70,26 @@ class Language(CompilerMachine):
 
 
 class C8Include(Language):
+    def test_include_up_to_the_pool(self):
+        # five pages (CHIPLIB.LIB is 32,856 bytes); one byte more
+        # is refused as before
+        for size, ok in ((32856, True), (INCLUDE_POOL, True), (INCLUDE_POOL + 1, False)):
+            with self.subTest(size=size):
+                (self.root / "BIG.SL").write_bytes(big_include(size))
+                run = self.compile_run('#INCLUDE "BIG.SL"\nMAIN() BEGIN PRINT(F(), /); END;\n')
+                if ok:
+                    self.assertEqual(run.text, "7\r", run.screen)
+                else:
+                    self.assertEqual(errors(run), [(1, "#INCLUDE file not found, too big or nested too deeply")])
+
+    def test_includes_past_32k_together(self):
+        # three files in the pool, the last across its 4th and 5th pages
+        for i, name in enumerate(("U1", "U2", "U3")):
+            (self.root / f"{name}.SL").write_bytes(big_include(12000, i + 1, name))
+        run = self.compile_run('#INCLUDE "U1.SL"\n#INCLUDE "U2.SL"\n#INCLUDE "U3.SL"\n'
+                               'MAIN() BEGIN PRINT(U1(), U2(), U3(), /); END;\n')
+        self.assertEqual(run.text, "123\r", run.screen)
+
     def test_include_and_nesting(self):
         self.put("LIB.SL", 'CONST LK = 40;\n#INCLUDE "LIB2.SL"\nTWICE(X) BEGIN RETURN X + X; END;\n')
         self.put("LIB2.SL", "VAR LV;\nTHRICE(X)\nBEGIN\n  RETURN X * 3;\nEND;\n")
@@ -347,6 +385,23 @@ END;
 BUMP() BEGIN CNT = CNT + 1; RETURN 1; END;
 """)
 
+    def test_bit_and_or_signs(self):
+        # & and | after a value: AND and OR (comparisons first); & before one:
+        # the address; && and || stay the logic ones
+        self.same_as_slangc("""VAR A, B, C, J, X;
+CONST K = 12 & 10, L = 1 | 2;
+MAIN()
+BEGIN
+  A = 6; B = 3; C = 2; J = 5; X = 0;
+  PRINT(A & B, " ", A | B, " ", 1 | 2, " ", 1 | 2 == 0, " ", A & B == C, " ", K, " ", L, " ");
+  PRINT(A & 3 | 8, " ", (A | 1) & 5, " ", A && B, " ", A || X, " ", (A & 1) || (B & 0), " ");
+  PRINT(&X - &J, " ", A & &X - &X, " ", A & (&X - &J), " ");
+  IF (J & $01) == 0 THEN PRINT("E") ELSE PRINT("O");
+  IF J & 4 THEN PRINT("Y") ELSE PRINT("N");
+  A = A | $100; PRINT(" ", A, /);
+END;
+""")
+
     def test_assignments_and_steps(self):
         self.same_as_slangc("""VAR A, B, C, BYTE BB;
 MAIN()
@@ -461,6 +516,36 @@ BEGIN
   IV = IV + 1; INIT[0] = 11; PRINT(IV, " ", INIT[0], /);
 END;
 """)
+
+    def test_unsized_arrays(self):
+        # a[] = ...: as many bytes as the values (slangc: no padding, never
+        # too many); one value, a string, WORD and %
+        self.same_as_slangc("""ARRAY X[] = {1, 2, 3}, BYTE M[] = {65, 66, 0}, ONE[] = {WORD 1234};
+ARRAY BYTE S[] = {"HELLO"}, BYTE T[] = {"AB", 67, 0}, MIX[] = {1, WORD 300, %, 400, 5};
+ARRAY BYTE SQ[] = [7, 8], BYTE BE[] = BEGIN 9, 10 END, BYTE SIZED[3] = [1, 2];
+MAIN()
+BEGIN
+  PRINT(X[0], X[1], X[2], " ", M[0], M[1], M[2], " ", ONE[0], " ");
+  PRINT(S[0], S[4], " ", T[0], T[1], T[2], " ", MIX[0], " ", SQ[1], BE[0], BE[1], SIZED[1], SIZED[3], /);
+  PRINT(MEM[&MIX + 1] + 256 * MEM[&MIX + 2], " ", MEMW[&MIX + 3], " ", MEM[&MIX + 5], /);
+END;
+""")
+
+    def test_unsized_arrays_in_a_function(self):
+        # in the code, jumped over (not compared: slangc 0.27's are not set)
+        run = self.compile_run("MAIN()\nARRAY BYTE SB[] = {8, 9};\nBEGIN\n  ARRAY LW[] = {WORD 7, 8};\n"
+                               "  PRINT(SB[0], SB[1], \" \", LW[0], \" \", MEM[&LW + 2], /);\nEND;\n")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "89 7 8\r")
+
+    def test_unsized_array_sizes(self):
+        # each takes its values' bytes only (the next one right after); a[]
+        # without values is 2 bytes, as before
+        run = self.compile_run("ARRAY BYTE A[] = {1, 2, 3}, BYTE B[] = {\"XY\"}, C[] = {WORD 5}, D[] = {9};\n"
+                               "ARRAY P[], Q[];\n"
+                               "MAIN() BEGIN PRINT(&B - &A, \" \", &C - &B, \" \", &D - &C, \" \", &Q - &P, /); END;\n")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "3 2 2 2\r")
 
     def test_pointer_initial_value(self):
         # VAR p[] = address (the manual); slangc 0.27 leaves p at 0
@@ -597,12 +682,122 @@ BEGIN
 END;
 """)
 
-    def test_const_list_not_supported(self):
-        # the list is read to its close: the CONSTs after it and the function go on
+    def test_const_lists(self):
+        # CONST NAME = [list] (a CODE list): NAME a word array at
+        # the bytes; a function before it uses it too (slangc: a label)
+        self.same_as_slangc("""VAR X;
+F() BEGIN RETURN MEM[T + 1] + T[2] * 1000; END;
+CONST T = [1, 2, WORD 300, "AB"], U = 5, W = {WORD 7, 8, 9}, B = BEGIN 4, % 513 END;
+MAIN()
+BEGIN
+  X = T;
+  PRINT(F(), " ", MEM[T], " ", T[1], " ", MEM[T + 5], " ", U, " ", W[0], " ", MEM[W + 2], " ");
+  PRINT(MEM[B], " ", MEMW[B + 1], " ", X - T, " ", G(), /);
+END;
+G() BEGIN RETURN MEM[&T[1]] + MEM[W + 3]; END;
+""")
+
+    def test_const_list_in_asm(self):
+        # #ASM before the list (a fixup waits for it: with an offset too)
+        # and after it
+        self.same_as_slangc("""VAR R, S;
+MAIN()
+BEGIN
+#ASM
+ LD HL,_V_TABLE+1
+ LD A,(HL)
+ LD (_V_R),A
+#END
+  PRINT(R, " ", F(), /);
+END;
+CONST TABLE = [1, 2, 3];
+F()
+BEGIN
+#ASM
+ LD HL,_V_TABLE+2
+ LD L,(HL)
+ LD H,0
+ LD (_V_S),HL
+#END
+  RETURN S;
+END;
+""")
+
+    def test_const_list_in_asm_data(self):
+        # DW _V_x (and + n) before the list and after it
+        run = self.compile_run("""VAR R;
+MAIN()
+BEGIN
+  R = MEMW[PTR];
+  PRINT(MEM[R + 1], " ", MEM[MEMW[PTR2] + 2], " ", MEM[MEMW[PTR + 2]], " ", MEM[MEMW[PTR2 + 2]], /);
+END;
+#ASM
+PTR: DW _V_TABLE, _V_TABLE+2
+#END
+CONST TABLE = [1, 2, 3];
+#ASM
+PTR2: DW _V_TABLE, _V_TABLE+1
+#END
+""")
+        self.assertEqual(run.text, "2 3 3 2\r", run.screen)
+
+    def test_function_statics_with_each_list(self):
+        # the prescan reads past a function's static
+        # list in any of its forms: the body's locals are counted
+        run = self.compile_run("""MAIN()
+ARRAY BYTE A[] = {1, 2};
+ARRAY BYTE B[] = [3, 4];
+ARRAY BYTE C[] = BEGIN 5, 6 END;
+BEGIN
+  VAR X, Y, Z;
+  X = A[1]; Y = B[1]; Z = C[1];
+  PRINT(X, Y, Z, " ", F(), /);
+END;
+F()
+ARRAY BYTE D[] = [7, 8];
+BEGIN
+  VAR P, Q;
+  P = D[0]; Q = D[1];
+  RETURN P * 10 + Q;
+END;
+""")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "246 78\r")
+
+    def test_typed_items_are_no_locals(self):
+        # WORD / BYTE in a function's initial-value list are
+        # not local declarations: 130 WORD items (260 bytes if counted)
+        items = ",\n    ".join([", ".join(["WORD K"] * 10)] * 13)
+        run = self.compile_run("CONST K = 7;\nMAIN()\nBEGIN\n  VAR X;\n"
+                               f"  ARRAY A[] = [{items}];\n  ARRAY B[] = {{{items}}};\n"
+                               f"  ARRAY C[] = BEGIN {items} END;\n  VAR Y;\n"
+                               "  X = A[129]; Y = B[0] + C[1];\n  PRINT(X, \" \", Y, /);\nEND;\n")
+        self.assertTrue(run.compiled, run.screen)
+        self.assertEqual(run.text, "7 14\r")
+
+    def test_list_close_matches_its_open(self):
+        run = self.compile_run("ARRAY BYTE A[1] = {1, 2];\nCONST T = [1, 2};\nARRAY BYTE B[] = BEGIN 1 };\n"
+                               "MAIN() BEGIN END;\n")
+        self.assertEqual([line for line, _ in errors(run)][:3], [1, 2, 3], run.screen)
+        self.assertEqual(errors(run)[0], (1, "END expected"))
+
+    def test_const_list_in_an_if(self):
+        # not known to #IF (slangc's preprocessor skips the list): false
+        self.same_as_slangc("CONST X = [1];\n#IF X\nCONST Y = 1;\n#ELSE\nCONST Y = 2;\n#ENDIF\n"
+                            "MAIN() BEGIN PRINT(Y, /); END;\n")
+
+    def test_const_list_not_in_a_const(self):
+        # its address is known at the link only: not in another CONST (as
+        # a VAR's; slangc takes X + 1 as a label's)
+        run = self.compile_run("CONST X = {1, 2}, V = 2;\nCONST K = X + 1;\nCONST L = &X;\nMAIN() BEGIN END;\n")
+        self.assertEqual(errors(run), [(2, "CONST depends on itself or is undefined"),
+                                       (3, "CONST depends on itself or is undefined")])
+
+    def test_const_list_not_in_a_function(self):
+        # (the list is read to its close: the rest goes on; as slangc)
         run = self.compile_run("CONST X = {1, 2}, V = 2;\nMAIN()\nBEGIN\n  CONST Y = [3];\n  PRINT(V, /);\n"
                                "END;\nCONST Z = {4\n")
-        self.assertEqual(errors(run), [(1, "Not supported yet"), (4, "Not supported yet"),
-                                       (7, "Not supported yet")])
+        self.assertEqual(errors(run), [(4, "Not supported yet"), (7, "END expected")])
 
     def test_declaration_errors(self):
         run = self.compile_run("ARRAY A[1] = {1, 2, 3, 4, 5};\nVAR V[3];\nMAIN() BEGIN END;\n")
@@ -685,8 +880,81 @@ END;
 
     def test_call_errors(self):
         run = self.compile_run("MACHINE M(2):$C100, N;\nMAIN()\nBEGIN\n  M(1);\n  NOSUCH(1);\nEND;\n")
-        self.assertEqual(errors(run), [(1, "Not supported yet"), (4, "Wrong number of arguments"),
-                                       (5, "Undefined name")])
+        # (N with no address: declared, its body later)
+        self.assertEqual(errors(run), [(4, "Wrong number of arguments"), (5, "Undefined name")])
+
+
+class AtCaretNames(Language):
+    """@ and ^ are name characters (slangc's Lexer): @F, B@D,
+    A^B; ^HL stays the register variable."""
+
+    def test_same_as_slangc(self):
+        run = self.same_as_slangc("""VAR @C, B@D, Q^R;
+@F(X) BEGIN RETURN X + 1; END;
+MAIN()
+BEGIN
+  B@D = 3; @C = @F(B@D); Q^R = @C * 2;
+  ^HL = 5;
+  PRINT(B@D, " ", @C, " ", Q^R, /);
+END;
+""")
+        self.assertEqual(run.text, "3 4 8\r")
+
+    def test_arrays_after_at_and_caret(self):
+        # '[' right after a name ending in @ or ^ is an index
+        run = self.same_as_slangc("""ARRAY A@[3];
+MAIN()
+BEGIN
+  A@[2] = 7;
+  PRINT(A@[2], /);
+END;
+""")
+        self.assertEqual(run.text, "7\r")
+
+    def test_arrays_after_caret(self):
+        run = self.compile_run("""ARRAY B^[2][1];
+MAIN()
+BEGIN
+  B^[1][1] = 9;
+  PRINT(B^[1][1], /);
+END;
+""")                                        # (slangc's label B. does not assemble)
+        self.assertEqual(run.text, "9\r")
+
+
+class ConstAsm(Language):
+    """CONST ASM name = value (CHIPLIB.LIB): an ordinary CONST in
+    the IDE (its #ASM reads CONST names anyway)."""
+
+    def test_same_as_slangc(self):
+        run = self.same_as_slangc("""CONST ASM WD = 4, ASM HT = WD + 2;
+CONST K = 3, ASM J = 9;
+#ASM
+GETW: LD HL,WD*10+HT+J
+ RET
+#END
+MACHINE GETWH(0): GETW;
+MAIN()
+BEGIN
+  PRINT(WD, " ", HT, " ", K, " ", GETWH(), /);
+#IF WD == 4
+  PRINT("FOUR", /);
+#ENDIF
+#IF K == 3
+  PRINT("THREE", /);
+#ENDIF
+END;
+""")
+        # slangc's #IF does not see a CONST ASM (a name not known: 0)
+        self.assertEqual(run.text, "4 6 3 55\rTHREE\r")
+
+    def test_in_a_function(self):
+        run = self.compile_run("MAIN()\nBEGIN\n  CONST ASM X = 1;\n  PRINT(1);\nEND;\n")
+        self.assertEqual(errors(run), [(3, "CONST ASM: a value, and only outside functions")])
+
+    def test_not_a_list(self):
+        run = self.compile_run("CONST ASM L = [1, 2];\nMAIN() BEGIN END;\n")
+        self.assertEqual(errors(run), [(1, "CONST ASM: a value, and only outside functions")])
 
 
 if __name__ == "__main__":

@@ -1,12 +1,12 @@
-// FURUI.SL - the sieve of Eratosthenes up to 10000 (from the SLANG
-// examples). The text screen does not scroll, so it shows the primes
-// below 400 and then how many there are up to 10000.
+// FURUI.SL - Sieve of Eratosthenes up to 10000 (from the SLANG examples).
+// Displays the primes below 400 on one screen using LOCATE, then prints
+// the total number of primes up to 10000.
 CONST MAX = 10000;
 
-WORK $A000;                  // NT (10K) does not fit in D000H-DBFFH
+WORK $A000;                  // NT (10K) does not fit in default WORK (D000H-DBFFH)
 
 VAR I, P, N;
-ARRAY BYTE NT[MAX];          // 1: not a prime
+ARRAY BYTE NT[MAX];          // 1 = composite (not prime)
 
 MAIN()
 {
@@ -24,7 +24,7 @@ MAIN()
   FOR I = 2 TO MAX
   {
     IF NT[I] == 0 {
-      IF I < 400 {               // 8 to a row, 4 columns each
+      IF I < 400 {               // 8 per row, 4 columns each
         LOCATE((N MOD 8) * 4, N / 8);
         PRINT(I);
       }

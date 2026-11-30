@@ -9,6 +9,7 @@ import struct
 import unittest
 
 from harness import BUILD, NEX, USER_PAGES, Machine, build, setup
+from test_kernel import FIRST_LINE
 
 
 def setUpModule():
@@ -42,7 +43,7 @@ class MachineTests(Machine):
         self.assertEqual(lines[0], "SLANG IDE demo component")
         self.assertEqual(lines[1], "Loaded by BANK")
         self.assertIn("Last run: none", lines)
-        self.assertIn("Text: 10 REM SLANG IDE P1 SAMPLE TEXT", lines)
+        self.assertIn("Text: " + FIRST_LINE, lines)
         self.assertIn("S: SD speed test", self.text())
         self.assertEqual(self.m.nx_allocated(), LAYOUT["PG_COUNT"] + USER_PAGES)
         pages = self.pages()
@@ -165,6 +166,26 @@ class MachineTests(Machine):
         self.assertEqual((a, carry), (0xFD, 1))
         a, carry = self.call("K_FREAD", af=0x0100, bc=0x0001, de=LAYOUT["PG_DATA"], hl=0xFFFF)
         self.assertEqual((a, carry), (0xFD, 1))
+
+    def test_both_hosts_entries(self):
+        # src/kapi.inc K_SCANKEY..K_SCRADDR: the zxn kernel has the places;
+        # the storage entries and K_SCANKEY say "not here" on the Next
+        self.boot()
+        entries = build.kapi_entries("zxn")
+        base = LAYOUT["K_BASE"]
+
+        def call(name, af=0, hl=0):
+            result = self.m.nx_call(base + entries[name], af, 0, 0, hl, LAYOUT["K_DATA"] - 0x180,
+                                    LAYOUT["K_DATA"] - 0x100, 5_000_000)
+            self.assertEqual(result, 3, name)
+            return self.m.nx_reg(2) >> 8, self.m.nx_reg(2) & 1, self.m.nx_reg(5)
+        for name in ("K_SCANKEY", "K_SREAD", "K_SWRITE", "K_SPEEK", "K_SPOKE", "K_SPEEKW",
+                     "K_SPOKEW", "K_SCOPY", "K_SMAP", "K_SFLUSH"):
+            self.assertEqual(call(name)[:2], (0xFF, 1), name)
+        self.assertEqual(call("K_PRESENT", af=0x0001)[1], 0)
+        self.assertEqual(call("K_SCRADDR", af=0x0500)[2], LAYOUT["TM_MAP"] + 5 * 160)
+        facts = call("K_HOSTINFO")[2]
+        self.assertEqual([self.m.nx_peek(facts + i) for i in range(4)], [0, 80, 24, 3])
 
     def fopen_name(self, length):
         address = LAYOUT["K_DATA"] - 0x180

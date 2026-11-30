@@ -1,21 +1,21 @@
-# ほかの人のものと、そのライセンス
+# 第三者著作物および同梱コンポーネントのライセンス表記
 
-SLANG IDE（MIT、Copyright (c) 2026 OGINO Hiroshi。全文は `LICENSE.txt`）には、次のものが入っています。
+SLANG IDE（MIT License、Copyright (c) 2026 OGINO Hiroshi、全文は `LICENSE.txt`）の配布物には、以下の第三者著作物および同梱コンポーネントが含まれています。
 
-| もの | どこに入っているか | 出典・著作権 | ライセンス | 全文 |
+| コンポーネント / 著作物 | 収録箇所 | 出典・著作権表示 | ライセンス | ライセンス全文 |
 |---|---|---|---|---|
-| SLANG のランタイム | `SLANGIDE.NEX` の中。EXTEND W で作った NEX の中 | SLANG-compiler（著作権の行は `LICENSE-SLANG.txt` のとおり。SLANG-compiler が取り込んだものの表示も、同じファイルにあります） | MIT ほか | `LICENSE-SLANG.txt` |
-| z80float（浮動小数点の部品 `libfloat`） | SLANG のランタイムの中（FLOAT を使うと、EXTEND W で作った NEX にも入ります） | z80float（https://github.com/Zeda/z80float）、Copyright 2018 Zeda A.K. Thomas。SLANG のために変えた所・足した所も含めて、ファイルごと Apache License 2.0。`mul16` は Runer112 の作で、z80float に入っている部品です。表示は z80float のものに従います | Apache License 2.0 | `LICENSE-APACHE-2.0.txt` |
-| 字（フォント） | `SLANGIDE.NEX` の中。`CONST __NOROM` の NEX の中 | OGINO Hiroshi が LSX-Dodgers の Next への移植のときに作った字 | MIT | `LICENSE.txt` |
-| 見本の絵・曲・効果音（`ZXNEXT.NXI`、`ZXNEXT.NXP`、`SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP`、`BGM.AKM`、`SE.AKX`） | `SLANGIDE/` | SLANG-compiler の見本から写したもの（`SPR.SPR` のパターン 0 は、OGINO Hiroshi が描き替えたもの） | MIT | `LICENSE-SLANG.txt` |
-| Arkos Tracker の再生部（`PSGAKM.BIN`） | `SLANGIDE/` | Arkos Tracker 3.7 の AKM の再生部を、SLANG-compiler のプロジェクトが Next 用に組んだもの。Copyright (c) 2016-2025 Julien Névo | MIT | `SLANGIDE/ARKOS.TXT` |
+| SLANG ランタイム | `SLANGIDE.NEX` 内部、`EXTEND W` で生成した NEX 内部 | SLANG-compiler（著作権表示は `LICENSE-SLANG.txt` のとおり。SLANG-compiler が取り込んだ第三者著作物の表記も同ファイルに含まれています） | MIT ほか | `LICENSE-SLANG.txt` |
+| z80float（浮動小数点演算ライブラリ `libfloat`） | SLANG ランタイム内部（`FLOAT` を使用すると `EXTEND W` で生成した NEX にもリンクされます） | z80float（https://github.com/Zeda/z80float）、Copyright 2018 Zeda A.K. Thomas。SLANG 向けの改変・追加部分を含め、ファイル全体に Apache License 2.0 が適用されます。`mul16` は Runer112 によるコードで、z80float に含まれるコンポーネントです。著作権表記は z80float の記載に従います | Apache License 2.0 | `LICENSE-APACHE-2.0.txt` |
+| フォントデータ | `SLANGIDE.NEX` 内部、`CONST __NOROM` 指定時の NEX 内部 | OGINO Hiroshi が LSX-Dodgers の Next 移植時に作成したフォント | MIT | `LICENSE.txt` |
+| サンプル用画像・楽曲・効果音データ（`ZXNEXT.NXI`、`ZXNEXT.NXP`、`SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP`、`BGM.AKM`、`SE.AKX`） | `SLANGIDE/` | SLANG-compiler のサンプルから複製したもの（`SPR.SPR` のパターン 0 は OGINO Hiroshi による描き替え） | MIT | `LICENSE-SLANG.txt` |
+| Arkos Tracker プレイヤー（`PSGAKM.BIN`） | `SLANGIDE/` | Arkos Tracker 3.7 の AKM プレイヤーを SLANG-compiler プロジェクトが Next 用にビルドしたもの。Copyright (c) 2016-2025 Julien Névo | MIT | `SLANGIDE/ARKOS.TXT` |
 
-`LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` は、SLANG-compiler のものを、そのまま写しています。
+`LICENSE-SLANG.txt` および `LICENSE-APACHE-2.0.txt` は、SLANG-compiler からそのまま複製して収録しています。
 
-## EXTEND W で作った NEX を人に配るとき
+## `EXTEND W` で生成した NEX ファイルを再配布する場合
 
-EXTEND W で作った NEX には、SLANG のランタイム（と IDE の部品）が入ります。
+`EXTEND W` で生成した NEX ファイルには、SLANG ランタイム（および IDE 用ランタイムコード）がリンクされます。
 
-- **NEX を配るときは、`LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` を添えてください。** どの部品が入ったかを調べなくて済みます。
-- OGINO Hiroshi が権利を持つ部分（SLANG IDE と、SLANG のランタイムのうち OGINO Hiroshi が書いた部分）については、著作権とライセンスの表示を添えなくてかまいません。
-- ただし、ランタイムには第三者のものも入っています。たとえば浮動小数点（FLOAT）の部品は z80float 由来で、Apache License 2.0 です。第三者の部分の表示は、この例外では免除されません。上の 2 つのファイルを添えるのが確実です。
+- **NEX ファイルを再配布する場合は、`LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` を同梱してください。** これにより、どのコンポーネントがリンクされたかを個別に判別する手間を省けます。
+- 本ソフトウェアの著作権者である OGINO Hiroshi が権利を有する部分（SLANG IDE 本体および SLANG ランタイムのうち OGINO Hiroshi による記述部分）については、再配布時の著作権表示およびライセンス添付を免除します。
+- ただし、ランタイムには第三者の著作物も含まれています（例：浮動小数点 `FLOAT` は z80float 由来で Apache License 2.0）。第三者著作物に関する表示義務は上記の免除対象外のため、上記 2 つのライセンスファイルを同梱するのが確実です。

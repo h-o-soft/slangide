@@ -1,0 +1,30 @@
+{
+  "comment": "Targets the IDE compiles for (docs/targets.md). Numbers are hex strings. A row is used only by the IDE of its host; the others are known by name so that a // target: line for another host gets a clear error.",
+  "targets": [
+    {
+      "name": "zxn",
+      "host": "zxn",
+      "org": "8000",
+      "limit": "FD00",
+      "work": "D000",
+      "iysize": "0100",
+      "stacktop": "E000",
+      "env_type": 6,
+      "os_type": 5,
+      "features": ["module", "page", "lowram", "norom", "ram2mb", "z80n", "stacktop"]
+    },
+    {
+      "name": "x1",
+      "host": "x1",
+      "org": "0100",
+      "limit": "CD00",
+      "work": "A000",
+      "iysize": "0100",
+      "stacktop": "CD00",
+      "env_type": 1,
+      "os_type": 0,
+      "features": []
+    },
+    {"name": "x1native_hufs", "host": "x1"}
+  ]
+}

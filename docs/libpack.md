@@ -1,75 +1,109 @@
-# libpack（ランタイム断片のパック）の結果
+# libpack（ランタイム断片のパック）
 
-`tools/libpack.py` が、SLANG-compiler の zxn のランタイム断片を `SLANGZXN.SLB` にまとめる。形式は `docs/slb-format.md`。
+`tools/libpack.py` は、SLANG-compiler のランタイム断片をパックして SLB ファイル（ZX Spectrum Next 用 `SLANGZXN.SLB`、X1 用 `SLANGX1.SLB`）を生成する。バイナリ形式の詳細は `docs/slb-format.md` を参照すること。
 
 ```sh
 AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/libpack.py --output build/SLANGZXN.SLB \
     --report build/libpack.txt --cache build/cache
 ```
 
-- 入力: `runtime/` の core.asm、libfloat.asm、libzxn_base/print/input/file/nextdaw/norom.asm（zxn.env の順。norom は e99183d から）と、`lib/zxn_ide.asm`（差し替え）。
-- 1 回に約 90 秒かかる（AILZ80ASM を約 520 回呼ぶ）。`--cache` を付けると、入力が同じなら結果を使い回す。
+- 入力（zxn）: `runtime/` 配下の `core.asm`、`libfloat.asm`、`libzxn_base/print/input/file/nextdaw/norom.asm`（`zxn.env` の順序。`norom` は `e99183d` から追加）および `lib/zxn_ide.asm`（IDE 用差し替え定義）。
+- 1 回の生成に約 90 秒を要する（AILZ80ASM を約 520 回呼び出す）。`--cache` を指定すると、入力が同一であればキャッシュを再利用する。
 
-## 結果（2026-11-07）
+## パック結果（2026-11-07 時点・Next 用 `SLANGZXN.SLB`）
 
 | 項目 | 値 |
 |---|---|
-| 断片 | 202（差し替えの元 `FOPEN__ORIG` など 6 つを含む）。NEX の書き出しを足してから 205（単独の NEX 用の `SLANGINIT__NEX`、`STOP__NEX`、`__IYCHK__NEX`） |
-| 塊（PC 側で組んで確かめる単位） | 170 |
-| ピース（リンクの単位） | 204（断片 202 + `@init_code` 2） |
-| コードの合計 | 5,524 バイト |
-| SLB の大きさ | 19,992 バイト（ページ 3 枚） |
-| 拒否 | 0 |
-| フォールスルー | 18 + 空の入口 2（NOTHL、SLSHIFTHLDE）。11 月 8 日から 17（FLOGY を `lib/zxn_ide.asm` で差し替え、FLOG へ落ちなくなった）。いまは本体の FLOGY（slang #270 で直った）で、17 のまま |
-| 断片をまたぐ JR/DJNZ | 18。PCHR を差し替えていた間は 17（PCHR を `lib/zxn_ide.asm` で差し替え、`JR PRT` が `JP PRT` になった）。いまは 18（本体の PCHR（slang #272）の `JR NZ,PRT`） |
-| ランタイムの元 | `$SLANG_HOME/runtime`（`--runtime`・`$SLANG_RUNTIME` で別の所も指せる）。SLANG-compiler の main を `git archive` で取り出したもので、試験の slangc と同じ木。今は 7a5c4a2。これまでの順: 612d67c、2014db3、df24e85、e99183d、26d87d3、b9ecaea、de605f8、ea11082、7a5c4a2。その前は SLANG-compiler の作業ツリー（slang の作業中の枝のこともある） |
-| 差し替えの元（`__ORIG`） | ファイルの 6 つ（`FOPEN__ORIG` など）。しばらくの間、`FOPEN`・`FREAD`・`FWRITE`・`FSEEK` は `lib/zxn_ide.asm` の `EXX` の無い `FOPEN__NEX` などを呼んでいた（slang #273 で直ったので戻した） |
+| 断片数 | 202（差し替え元の `FOPEN__ORIG` 等 6 件を含む）。単独 NEX 出力対応後は 205（`SLANGINIT__NEX`、`STOP__NEX`、`__IYCHK__NEX` を追加） |
+| ブロック数（PC 側でアセンブル・検証する単位） | 170 |
+| ピース数（リンク単位） | 204（断片 202 + `@init_code` 2） |
+| コード合計サイズ | 5,524 バイト |
+| SLB ファイルサイズ | 19,992 バイト（3 ページ。最新サイズは下記「ランタイム更新履歴」参照） |
+| 拒否数 | 0 |
+| フォールスルー | 18 + 空エントリ 2（`NOTHL`、`SLSHIFTHLDE`）。11 月 8 日以降は 17（`FLOGY` を `lib/zxn_ide.asm` で差し替えて `FLOG` へのフォールスルーを解消。現在は本体の `FLOGY`（slang #270 修正済み）で 17 を維持） |
+| 断片をまたぐ `JR` / `DJNZ` | 18。`PCHR` を一時差し替えしていた期間は 17（`JR PRT` を `JP PRT` へ変更）。現在は 18（本体 `PCHR`（slang #272）の `JR NZ,PRT`） |
+| ランタイム取得元 | `$SLANG_HOME/runtime`（`--runtime` または `$SLANG_RUNTIME` で別パス指定可能）。SLANG-compiler の `main` を `git archive` で取得したもので、テスト用 `slangc` と同一ソースツリーを使用する。現在のベースコミットは `add1bfe`（過去履歴: `612d67c` → `2014db3` → `df24e85` → `e99183d` → `26d87d3` → `b9ecaea` → `de605f8` → `ea11082` → `7a5c4a2` → `ae5d8d4` → `da649ac` → `f2ff84b` → `768821d` → `3d10ed1` → `add1bfe`）。それ以前は SLANG-compiler の作業ツリー（開発ブランチを含む）を使用していた |
+| 差し替え元（`__ORIG`） | ファイル系 6 断片（`FOPEN__ORIG` 等）。一時的に `FOPEN`・`FREAD`・`FWRITE`・`FSEEK` は `lib/zxn_ide.asm` の `EXX` なし版 `FOPEN__NEX` 等を呼び出していたが、slang #273 で本体修正されたため元へ戻した |
 
-### slangc との大きさの比べ（L5）
+### slangc とのサイズ比較
 
-net8 の slangc で組んだプログラムのランタイム部分（`RUNTIME_INIT` から `SLANG_PROG_END` まで）と、同じ断片を `libpack.link` でつないだ大きさを比べた。
+.NET 8 ビルドの `slangc` でコンパイルしたプログラムのランタイム部（`RUNTIME_INIT`〜`SLANG_PROG_END`）と、同一断片を `libpack.link` でリンクした場合のサイズを比較した。
 
-| プログラム | slangc | libpack | 差 |
+| プログラム | slangc | libpack | 差分 |
 |---|---|---|---|
 | HELLO（`PRINT("HELLO",/)`） | 147 | 147 | 0% |
 | game_nomusic | 2,044 | 2,164 | +5.9% |
 
-game_nomusic の増分は、IDE 用のファイル関数の包み（`FOPEN__ORIG`、`FCLOSE__ORIG`、`FREAD__ORIG`、`__RTEXIT`）だけである（比べたときのもの。のちに一時、`FOPEN__ORIG`、`FREAD__ORIG` を `FOPEN__NEX`、`FREAD__NEX` にしていた）。
+`game_nomusic` の増分は、IDE 用ファイル関数のラッパー（`FOPEN__ORIG`、`FCLOSE__ORIG`、`FREAD__ORIG`、`__RTEXIT`）のみによるものである（計測時点。その後一時的に `FOPEN__ORIG`・`FREAD__ORIG` を `FOPEN__NEX`・`FREAD__NEX` へ差し替えていた期間がある）。
 
-## 決め方（初めの設計から変えたところ）
+## 設計判断（初期設計からの変更点）
 
-1. **リンクの単位を塊からピースに変えた。**
-   - 最初は塊（フォールスルーと JR でつながった断片の集まり）ごとにリンクしていた。すると、使わない断片まで入り、slangc より HELLO で 34%、game_nomusic で 25% 大きくなった。
-   - 塊は「PC 側で組んで、再配置を 2 通りに数えて確かめる単位」として残した。リンクは断片ごとに行う。
-   - ピースをまたぐ JR は、リンク時に変位を計算し直す。番号順に並べるので、間が抜けても距離は縮むだけで届く。
-2. **`#if exists X` は、`#else` の側が X を自分で定義していれば、`#else` の側を使う。**
-   - libfloat の f24add と f24mul は、どちらも `#else` の中に return_CDE を持っている。
-   - 初めの設計では「X があるとみなす」としていた。そうすると f24add の分（225 バイト）が、f24mul だけを使うプログラムにも入る。
-   - `#else` を使えば、どちらも自分だけで完結する。2 つ目の return_CDE は `return_CDE__f24mul` に名前を変える。動きは同じ。
-   - `#else` が X を定義しない形なら、初めの設計どおり「X がある」とみなし、X を持つピースに依存させる。
-3. **EQU や `@works` だけを持つ空の断片（ZXNCALLS、ZXNDAWCALLS、ZXNWORK）は、次へフォールスルーしないとみなす。**
-   - 中身が何もない空の断片（NOTHL、SLSHIFTHLDE）は、別名の入口として次の断片へ流れる。
-4. **フォールスルーと `@calls` の食い違いは、止めずに警告にした。**
-   - 初めの設計では「食い違えば止める」としていた。
-   - 食い違っても、こちらは次のピースを必ず依存に入れるので、安全な側に倒れている。
-5. **ライブラリに無い名前の `@calls` は、止めずに警告にした。**
-   - クロスコンパイラも黙って無視している（`RuntimeManager.MarkUsed`）。
-7. **ROM を使わない版 `X__NOROM`（slang #279、zxn.env の norom）と、0000H〜3FFFH を RAM にする版 `X__LOWRAM`（#280、lowram）は、組の表にして実機のリンカに渡す。**
-   - slangc は、ソースに `CONST __NOROM = 1;` があると、X の中身（コードと `@calls`・`@works` などの属性）を X__NOROM のものに替え、名前と出力の順は X のままにする。X へフォールスルーする断片（PHEX → PRT）や X へ飛ぶ JR（PCHR・CRDISP の `JR PRT`）は、新しい中身に届く。
-   - libpack は、X と X__NOROM の両方をピースにし、組（X、X__NOROM のピース番号）を SLB に書く（`docs/slb-format.md`）。実機のリンカは、`CONST __NOROM = 1` のとき、X のピースの記述を読むところ（`C_PIECEREC`）で X__NOROM の記述を読む。X の番号の場所に X__NOROM の中身が入るので、slangc と同じになる。
-   - 確かめること（外れたら止める）: X__NOROM が自分だけの塊で `@init_code` を持たない、X の中を指す名前や参照（ずれのあるもの）が無い、呼び方（`@param_count` など）が X と同じ、X__NOROM には X がある。
-   - `lib/zxn_ide.asm` が差し替える X（いまは SLANGINIT）の、ランタイムの X__NOROM・X__LOWRAM は詰めない。IDE の始まり（IDE の IM 2、NEX の IM 1）が勝つ。`lib/zxn_ide.asm` は自分の `SLANGINIT__LOWRAM`（IDE の中）と `SLANGINIT__NEX__LOWRAM`（NEX）を持つ。
-   - `ZXN_LOWRAM_RST8` は slang の版をそのまま詰める（#281 から。呼ぶ前の MMU0・1 を NextReg から読んで控え、それを書き戻す形で、`__LOWRAM` を使わない）。26d87d3 の版は `DB $ED,$91,$50,__LOWRAM`（命令の中の 1 バイトにリンカの記号）で libpack が詰められず、その間だけ `lib/zxn_ide.asm` で同じ形に差し替えていた。
-   - リンカの記号に `__LOWRAM`（0000H のページ）を足した（語の形で使う）。
-   - b9ecaea の組は、`__NOROM` が PRT と GETC、`__LOWRAM` が SLANGINIT と SLANGINIT__NEX（どちらも IDE の版）。SLB は 22,193 バイト（入れ物 24,576）。
-   - de605f8（`#MODULE`）: `ZXN_MODULE` が増えた（部品の数 217）。部品の `; @requires next` は読み飛ばす。リンカの名前に `__MODTBL`（`ZXN_MODULE` の表。リンクが本体のコードの終わりに置く）。SLB は 22,265 バイト。
-   - ea11082（slang #286〜#288）: `GETC`（ROM を使う版）が `KEY_CODE` を呼ぶ間だけ IY を 0 のバイトに向ける（CAPS LOCK の判定が局所の変数しだいにならない）。`FREAD`・`FWRITE` が読んだ・書いた数を HL に返す（IDE の包みの出口 `__RTEXIT` は AF と HL を保つので、そのまま届く）。部品の数は 217 のまま。SLB は 22,280 バイト。
-   - 7a5c4a2（slang #289）: ライセンスの表示だけ。`libfloat.asm`・`libcompress.asm` の頭（最初の `; @name` より前）に注釈の行が増えたが、`parse_fragments` はそこを捨てるので、SLB は ea11082 とバイトで同じ。
-6. **`lib/zxn_ide.asm` の SLANGINIT の WORK のゼロクリアを、実行時の引き算に変えた。**
-   - `LD BC,__WORKEND__-__WORK__-1` は記号を 2 つ含むので、対応する形（記号 ± 定数）から外れる。
+1. **リンク単位をブロックからピースへ変更した。**
+   - 初期実装ではブロック（フォールスルーや `JR` で連結された断片の集合）単位でリンクしていたが、未使用断片まで取り込まれ、`slangc` 比で `HELLO` が +34%、`game_nomusic` が +25% 肥大化した。
+   - ブロックは「PC 側でアセンブルし、再配置箇所を 2 通りの方法でクロスチェックする検証単位」として残し、リンク自体は断片単位（ピース）で行うようにした。
+   - ピースをまたぐ `JR` はリンク時に相対変位を再計算する。ピース番号順に配置するため、途中の未使用ピースが抜けても距離が縮むだけで必ず到達可能である。
 
-## 警告（slang に知らせたいもの）
+2. **`#if exists X` は、`#else` 側が `X` を自己定義していれば `#else` 側を採用する。**
+   - `libfloat` の `f24add` と `f24mul` はどちらも `#else` 内に `return_CDE` を持っている。
+   - 初期設計では常に「`X` が存在する」とみなしていたため、`f24mul` のみを使うプログラムにも `f24add`（225 バイト）がリンクされてしまっていた。
+   - `#else` 側を採用することでそれぞれが単独完結できるようになった。2 つ目の `return_CDE` は `return_CDE__f24mul` へリネームする（動作は同一）。
+   - `#else` 側が `X` を定義しない場合は、初期設計どおり「`X` が存在する」とみなして `X` を持つピースへ依存させる。
 
-- （SLANG-compiler 5b9b6ce で直った）NOTHL: `@calls OPEQHLDE` がライブラリに無い（OPEQHL の書き損じに見える）。いまは警告なしでパックできる。
-- NOTHL は OPEQHL へフォールスルーするのに、`@calls` に OPEQHL が無い。
-  - クロスコンパイラでは、NOTHL を使い OPEQHL を使わないプログラムで、NOTHL の後ろに別の関数が来るおそれがある（コンパイラが NOTHL を呼ぶことがあるかは未確認）。
+3. **`EQU` や `@works` のみを持つ空断片（`ZXNCALLS`、`ZXNDAWCALLS`、`ZXNWORK`）は次へフォールスルーしないものとして扱う。**
+   - コード・定義が一切ない純粋な空断片（`NOTHL`、`SLSHIFTHLDE`）は別名エントリとして次の断片へフォールスルーする。
+
+4. **フォールスルーと `@calls` 宣言の不一致はエラー停止ではなく警告とした。**
+   - 初期設計では不一致をエラーとしていたが、libpack 側で必ず後続ピースを依存関係へ追加するため安全側に倒れる。
+
+5. **ライブラリ内に存在しないシンボルへの `@calls` 指定はエラー停止ではなく警告とした。**
+   - クロスコンパイラ（`RuntimeManager.MarkUsed`）も同様に無視している。
+
+6. **`lib/zxn_ide.asm` の `SLANGINIT` における WORK 領域のゼロクリアを実行時減算に変更した。**
+   - `LD BC,__WORKEND__-__WORK__-1` は 1 式に外部シンボルを 2 つ含むため、再配置の対応形式（シンボル ± 定数）から外れるためである。
+
+7. **ROM 非使用版（`X__NOROM`、slang #279 `zxn.env` の `norom`）と 0000H〜3FFFH RAM 化版（`X__LOWRAM`、#280 `lowram`）は、バリアント置換テーブルとして実機リンカへ渡す。**
+   - `slangc` は、ソースに `CONST __NOROM = 1;` があると、断片 `X` の中身（コードおよび `@calls`・`@works` 等の属性）を `X__NOROM` の内容で置換しつつ、シンボル名と出力順は `X` のまま維持する。これにより、`X` へフォールスルーする断片（`PHEX` → `PRT`）や `X` へ分岐する `JR`（`PCHR`・`CRDISP` の `JR PRT`）も置換先へ正しく到達する。
+   - libpack は `X` と `X__NOROM` の双方をピース化し、置換ペア `(X, X__NOROM, フラグ)` を SLB のバリアント置換テーブルへ格納する（`docs/slb-format.md`）。実機リンカは `CONST __NOROM = 1` 指定時、ピース記述を読み込む処理（`C_PIECEREC`）で `X` の代わりに `X__NOROM` の記述を読み込む。配置位置は `X` の番号のままとするため、`slangc` と同一のリンク結果が得られる。
+   - パック時の検証条件（違反時はエラー終了）: `X__NOROM` が単独ブロックであり `@init_code` を持たないこと、`X` の中を指すシンボルおよび `X` 内部へのオフセット付き参照が存在しないこと、呼び出し規約属性（`@param_count` 等）が `X` と一致すること、対応する `X` が存在すること。
+   - `lib/zxn_ide.asm` が差し替える断片（現在は `SLANGINIT`）については、ランタイム側の `X__NOROM`・`X__LOWRAM` は取り込まず、IDE 側のスタートアップ（IDE 実行時は IM 2、単独 NEX は IM 1）を優先する。`lib/zxn_ide.asm` 自身が `SLANGINIT__LOWRAM`（IDE 内実行用）と `SLANGINIT__NEX__LOWRAM`（単独 NEX 用）を定義する。
+   - `ZXN_LOWRAM_RST8` は slang 本体版をそのまま取り込む（#281 以降。呼び出し前の MMU0・1 を NextReg から読み取って退避・復帰する実装になり、`__LOWRAM` シンボルを使わなくなった）。`26d87d3` 時点の実装は `DB $ED,$91,$50,__LOWRAM`（命令内 1 バイトにリンカシンボルを使用）だったためパックできず、その期間のみ `lib/zxn_ide.asm` で差し替えていた。
+   - リンカ定義シンボルに `__LOWRAM`（0000H のページ番号。ワード参照形式）を追加した。
+
+8. **X1 ターゲット（`--env x1`、`lib/x1_ide.asm`）では、差し替え元をすべて `NAME__ORIG` として保持し、バリアント置換ペア `(X, X__ORIG, 4)` を生成する（`KEEP_ORIGINALS`、`ALONE_VARIANT`）。**
+   - X1 版の `ESC C`・`ESC W` は IDE 非依存の単独 `.COM` を出力するため、IDE 用ランタイム断片を含めてはならない。ランタイム断片同士はピース番号で相互参照する（`PSTR` → `PRT` 等）ため、`__NEX` / `__ORIG` を名前再検索するだけでは不十分である。そこで項目 7 と同じバリアント置換機構を用い、単独リンク時には実機リンカが `CV_VARIANTS` の bit 2 に従って `X` の代わりに `X__ORIG` を読み込む。
+   - 置換を安全に行うため、元断片から差し替え対象への `JR`（`PCHR`・`CRDISP` の `JR PRT`）は `JP` へ変換し、差し替え対象へフォールスルーする断片（`PHEX` → `PRT`）の末尾には `JP X` を追加する（いずれの版が配置されても正しく到達する）。`DJNZ` や差し替え対象の別名エントリはエラーとして拒否する。
+   - 単独リンク用の `__IYCHK` には `lib/x1_ide.asm` の `__IYCHK__ORIG`（`RET` のみ）を使用する。
+   - Next 版（`lib/zxn_ide.asm`）は従来方式を維持する（IDE ラッパーから呼ばれる元断片のみ `__ORIG` として残し、`EXTEND W` 時は `__NEX`・`__ORIG` を名前検索する）。
+
+9. **ブロック末尾の `DS` 領域もブロックのバイナリサイズに含めるようにした。**
+   - アセンブラは末尾の `DS` をバイナリ出力しない。そのため X1 の `FPUTC`（`RET` の直後に `.fputbuf: DS 1` を持つ）のピースが 1 バイト短くなり、`.fputbuf` が次ピースの先頭を指して上書きしてしまう不具合が発生した。ブロック末尾に終端マーカーを配置し、そこまで 0 埋めして含めることで解消した。`SLANGZXN.SLB` には末尾 `DS` を持つブロックがないためバイト列は変化しない。
+
+10. **ワーク領域の別名 `EQU`（`NAME EQU W`、`NAME EQU W + n`、ここで `W` は `@works` 名）は、当該断片内の使用箇所を `W` / `W + n` へ展開してからアセンブルする（`inline_work_aliases`）。**
+    - `SOROBAN` の `SORO_HEIHOUKON EQU SORO_VAR_Y` がこの形式である。以前は、ワークを移動して再アセンブルする差分検出では再配置対象として検出される一方、ソース解析側では定数とみなして不一致エラーになっていた。
+    - `+ n` を伴う別名は加算として安全な文脈（前が先頭・`,`・`(`・`+`、後が末尾・`,`・`)`・`+`・`-`）でのみ展開し、`NAME * 2` のような式を含む断片は拒否する（env パックでは除外対象）。
+    - 別断片からの参照は従来どおり未定義シンボルとして拒否する。
+
+11. **SLB のシンボルテーブルには、エントリ（`@name`・`@alias`）とデータラベルのみを収録する（`data_labels`、`write_slb`）。**
+    - データラベルとは、ラベル定義行または直後の命令行が `DB`・`DW`・`DS` 等であるラベルを指す。エントリ以外のコードラベルは収録しない（`docs/slb-format.md`「シンボルテーブル」参照）。PC 側のリンク・テスト用オブジェクト `Library.names` は引き続き全シンボルを保持する。
+
+## ランタイム更新履歴
+
+- **`b9ecaea`**: バリアント置換ペアは `__NOROM` が `PRT` と `GETC`、`__LOWRAM` が `SLANGINIT` と `SLANGINIT__NEX`（いずれも IDE 版）。`SLANGZXN.SLB` は 22,193 バイト（割り当て領域 24,576 バイト）。
+- **`de605f8`（`#MODULE` 対応）**: `ZXN_MODULE` が追加（断片数 217）。`; @requires next` ディレクティブを読み飛ばすよう対応。リンカ定義シンボルに `__MODTBL`（`ZXN_MODULE` テーブル。リンカが本体コード末尾に配置）を追加。`SLANGZXN.SLB` は 22,265 バイト。
+- **`ea11082`（slang #286〜#288）**: `GETC`（ROM 使用版）が `KEY_CODE` 呼び出し中のみ `IY` を 0 バイト領域へ向けるよう変更（CAPS LOCK 判定がローカル変数に依存しないようにする）。`FREAD`・`FWRITE` が読み書きバイト数を `HL` で返すように変更（IDE ラッパーの出口 `__RTEXIT` は `AF` と `HL` を保存するためそのまま返る）。断片数 217、`SLANGZXN.SLB` は 22,280 バイト。
+- **`7a5c4a2`（slang #289）**: ライセンス表記のみ変更。`libfloat.asm`・`libcompress.asm` 先頭（最初の `; @name` より前）にコメント行が追加されたが、`parse_fragments` が読み飛ばすため `SLANGZXN.SLB` は `ea11082` と完全一致。
+- **`ae5d8d4`（slang #304 まで）**: zxn ランタイムは変更なし（`SLANGZXN.SLB` は完全一致）。x1 は `liblsx_base.asm` の誤記修正（`sMSX`・`sMSG`・`sNL`・`sPAUSE` が `SLANGX1.SLB` へ収録）と `libx1_base.asm`・`liblsx_file.asm` の追加を実施。`STICK` の自己コード向け 8 ビット参照 `$0101 * (((L >> 8) + c) & $FF)` を、SLB 外部参照種別 6（ピース内ラベル上位バイト、加算値 = ラベル位置 + `c × 256`）× 2 として格納できるよう対応（この厳密形式のみ許可し、それ以外は従来どおり拒否）。`GRPSETUP` は `ALIGN` を含む `LINE` を呼ぶため除外。`SOROBAN`・`SOROBANWORK` も収録（項目 10）。
+- **`da649ac`（slang #306、#307）**: zxn で `PRINT` 最下行スクロール・`COLOR` 反映・1 行入力（`GETL`・`GETLIN`・`LINPUT`・`INPUT`）、関数 `SPR_UPDATE`・`SPR_STATUS`・`MOUSE`・`CLS`・`BORDER`、12 断片への `@calls ZXNWORK` 追加、`GETC` の `IY` 変更中割り込み禁止を反映。断片数は 217 → 225（`ZXN_SCROLL`・`ZXN_PUTATR`・`ZXN_GETLINE` と関数 5 件）。`SLANGZXN.SLB` は 18,377 → 19,588 バイト（割り当て領域 24,576 バイト）。x1 は `SLANGINIT` が WORK ゼロクリア後にウォームブート先を退避するよう変更（#306）。`SLANGX1.SLB` はサイズ据え置きで `SLANGINIT__ORIG`（単独ビルド用スタートアップ）の内容のみ更新。
+- **`f2ff84b`（slang #308）**: zxn の `GETC`（ROM 版）がキー押下の有無にかかわらず `H = 0` で返すよう修正（以前は `KEY_CODE` テーブルアドレス等の上位バイトが残り、`'a'` で `0261H` になっていた）。断片数 225、`SLANGZXN.SLB` は 19,588 → 19,591 バイト。x1 は変更なし。
+- **`768821d`（slang #309）**: lsx の `FOPEN`（`liblsx_file.asm`。x1 版 IDE ランタイムでも使用）が、FCB の 14〜15 バイト目（LSX-Dodgers が「検索フォルダのクラスタ + 1」として解釈する領域。0 = カレントフォルダ）も 0 クリアするよう修正（以前は `FREAD`・`FWRITE` が書いた値 1（ルート）が残り、同一ファイル番号で別ファイルを再オープンするとルートフォルダを検索していた）。`SLANGX1.SLB` は 50,119 → 50,126 バイト。zxn は変更なし。
+- **`3d10ed1`（slang #310）**: x1 の `ARKOS_BGM_STOP`・`ARKOS_BGM_PAUSE`・`ARKOS_PSG_END`（`libx1_arkos.asm`）が割り込みを禁止してプレイヤーを呼び出し、終了後に元の割り込み状態へ復帰するよう修正（各 3 → 16 バイト）。`SLANGX1.SLB` は 50,126 → 50,171 バイト。IDE 内実行では現在も `ARKOS_*` を直接呼び出せない（断片内の `ARKOS_BASE` をプログラム側関数として解決しようとするため: `manual-x1/README.md` 参照）ので IDE 動作に影響はない。zxn は変更なし。
+- **`add1bfe`（slang #311）**: lsx の `INKEY(0)`（`liblsx_base.asm` の `sGETKY`。x1 版 IDE ランタイムでも使用）が、LSX-Dodgers 1.63 でも押し続けているキーを返し続けるよう修正。初回呼び出し（`GETKY_DOINIT`）でバージョン（`_DOSVER` の DE）を判定し、LSX-Dodgers のワーク `$EE92`（押しているキー）の直接読み込みを残すかどうかを決めるが、以前は 1.62c（`$0162`）でしか残さず、1.63（`$0163`）では押した 1 回しか返らなかった（下位バイトを `AND $FE` してから `$62` と比較するよう変更）。`SLANGX1.SLB` は 50,171 → 50,173 バイト。X1 版のビルドはこの修正のないランタイムで停止する（`tools/build.py` の `check_x1_runtime`）。zxn は変更なし。
+
+## ランタイム側の警告（SLANG 本体への報告事項）
+
+- ワーク領域を参照しているにもかかわらず、そのワークを定義する断片を `@calls` に記載していない断片が存在する。libpack はリンクされたピースの `@works` のみからワークを配置するため、該当断片のみを使用するプログラムではワークが配置されず `0000H` を参照してしまう（`slangc` はこのケースでもワークを配置する）。
+  - zxn（`da649ac` で修正済み）: `ULA_VISIBLE`・`SET_PAL`・`SET_PALALL`・`SET_PAL9`・`SET_PAL9ALL`・`TILE_INIT`・`TILE_VISIBLE`・`TILE_SETMAP`・`LAYER_PRIORITY`・`SPR_SET`・`LOCATE`・`GETLOCADR`（`ZXNWORK` のワーク）。修正前は `SPR_SET` と `SPR_SCALE` のみのプログラムが `LD (SPTMP),SP` で `0000H` へ書き込み、`0000H` から `SP` を読み出してクラッシュしていた。現在は `@calls ZXNWORK` が付与され、`tests/test_zxnprint.py` の `WorkAlone` で各関数を単独実行するテストを行っている。
+  - x1: `X1_CTC_VEC`・`PSG_INIT`・`PSG_END`（`SWORK`）、`LSXFILE`・`FREADWRITE`（`FWORK`）、および `lib/x1_ide.asm` の `STOP__ORIG`（`SWORK`）。
+- （SLANG-compiler `5b9b6ce` で修正済み）`NOTHL` にライブラリ未定義の `@calls OPEQHLDE` が記載されていた（`OPEQHL` の誤記とみられる）。現在は警告なしでパックできる。
+- `NOTHL` は `OPEQHL` へフォールスルーするにもかかわらず、`@calls` に `OPEQHL` が記載されていない。
+  - クロスコンパイラで `NOTHL` を使用し `OPEQHL` を使用しない場合、`NOTHL` の直後に別関数が配置されるおそれがある（コンパイラが `NOTHL` を直接呼び出すケースがあるかは未確認）。

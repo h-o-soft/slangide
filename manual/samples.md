@@ -1,55 +1,57 @@
-# 見本のプログラム
+# サンプルプログラム
 
-配布 zip の `SLANGIDE` フォルダに入っている見本です（ソースのリポジトリでは `samples/` にあります）。SD カードの好きなフォルダ（はじめは `C:/SLANGIDE/`）に置き、EXTEND L で開いて EXTEND R で走らせます。EXTEND W で NEX にすれば、ブラウザから起動できます。
+配布ファイル（ZIP）の `SLANGIDE` フォルダに収録されているサンプルプログラムの一覧です（ソースリポジトリでは `samples/` にあります）。SD カードの任意のフォルダ（最初は `C:/SLANGIDE/` が便利です）に配置し、EXTEND L で開いて EXTEND R で実行します。EXTEND W で NEX ファイルに書き出せば、NextZXOS のブラウザから単独起動できます。
 
-見本のソースのコメントは英語です（IDE の画面の字が ASCII だけのため）。
+サンプルソース内のコメントは英語で記述しています（IDE エディタの画面表示が ASCII 文字専用のため）。
 
-並びは [README.md](README.md) の「次にやること」と同じ順です。
+並び順は [README.md](README.md) の「次にやること」と揃えています。
 
 ## 1. 基本
 
 | ファイル | 内容 | 操作 |
 |---|---|---|
-| `HELLO.SL` | `PRINT`、`FOR`、`LOCATE`、キー待ち。IDE と NEX の基本の流れ | キーで終わる |
-| `STARS.SL` | 配列、固定小数点（8.8）の動き、`RND`、`INKEY(0)` で押されているキーを読む | A で減らす、D で増やす、SPACE で終わる |
-| `FMANDEL.SL` | FLOAT の計算（マンデルブロ集合を 32 × 24 の字で描く） | 描き終わったらキーで終わる |
+| `HELLO.SL` | `PRINT`、`FOR`、`LOCATE`、キー入力待ち。IDE での実行から NEX 書き出しまでの基本の流れ | キーで終わる |
+| `STARS.SL` | 配列、固定小数点（8.8）による移動処理、`RND`、`INKEY(0)` で押下中のキーを取得 | A で減らす、D で増やす、SPACE で終わる |
+| `FMANDEL.SL` | FLOAT による浮動小数点計算（マンデルブロ集合を 32 × 24 のテキスト画面に描画） | 描き終わったらキーで終わる |
+| `INPUT.SL` | 数当てゲーム。行入力（`INPUT`）、`COLOR` による文字色設定、`CLS`、最下行での自動スクロール | 1〜100 の数を入力して ENTER（大小のヒントを表示）。0 で終わる |
 
-## 2. Next の画面
-
-| ファイル | 内容 | 操作 |
-|---|---|---|
-| `PICTURE.SL` | `//#PAGE` で絵（`ZXNEXT.NXI`）とパレット（`ZXNEXT.NXP`）をページに入れ、Layer 2 に出す。パレットを入れ替える。EXTEND W で絵の入った NEX になる | O で元の色、N で反転、SPACE で終わる |
-| `SPRITES.SL` | スプライト（`SPR_LOAD`、`SPR_SET`、`SPR_MOVE`、`SPR_SCALE`）、`GETKEY` でいくつものキー、`STICK`、`ZXN_VSYNC`。`//#PAGE` で `SPR.SPR` | Q A O P かジョイスティックで大きなポッサムを動かす。SPACE で終わる |
-| `TILES.SL` | タイルマップ（`TILE_*`）。`//#PAGE` で `BLOCK.TIL` と `BLOCK.NXP`。マップをページ 11（6000H）に置き、横に流す | SPACE で終わる |
-
-## 3. 音とファイル
+## 2. Next の画面機能
 
 | ファイル | 内容 | 操作 |
 |---|---|---|
-| `SOUND.SL` | AY に直接書いて鳴らす（`PORT[$FFFD]`、`PORT[$BFFD]`）。曲（A と B）と効果音（C） | 1 レーザー、2 爆発、3 コイン。SPACE で終わる |
-| `MUSIC.SL` | Arkos Tracker の曲と効果音を、Arkos の再生部（`PSGAKM.BIN`）で鳴らす。`//#PAGE` で読み込んだファイルを E000H・B000H・C000H へコピーする | 1 2 3 で効果音を A B C に、P で一時停止・再開、SPACE で終わる |
-| `REACT.SL` | ファイルの読み書き（`FOPEN`、`FREAD`、`FWRITE`、`FCLOSE`、`GETREG()` の後の `^CARRY`）。いちばん良い記録を `REACT.DAT` に残す | `*` が出たら SPACE。キーで終わる |
+| `PICTURE.SL` | `//#PAGE` で画像（`ZXNEXT.NXI`）とパレット（`ZXNEXT.NXP`）をページに読み込み、Layer 2 に表示。パレットの切り替えも行う。EXTEND W で画像データ込みの NEX になる | O で元の色、N で反転、SPACE で終わる |
+| `SPRITES.SL` | スプライト（`SPR_LOAD`、`SPR_SET`、`SPR_MOVE`、`SPR_SCALE`）、`GETKEY` による複数キー同時読み取り、`STICK`、`ZXN_VSYNC`。`//#PAGE` で `SPR.SPR` を読み込み | Q A O P またはジョイスティックで大きなポッサムを動かす。SPACE で終わる |
+| `SPR16.SL` | 16 色スプライト（`SPR_SET` に `SPR_ATTR4`、`SPR_SCALE` に `SPR_4BIT`）。パターンをプログラム内で生成し、パレットオフセットで色を変更。下段のスプライトは属性テーブルを `SPR_UPDATE` で一括更新 | Q A O P またはジョイスティックで玉を動かす（玉と縞模様の 16 × 16 の四角が重なると緑）。SPACE で終わる |
+| `TILES.SL` | タイルマップ（`TILE_*`）。`//#PAGE` で `BLOCK.TIL` と `BLOCK.NXP` を読み込み。マップをページ 11（6000H）に配置し、横スクロールする | SPACE で終わる |
 
-## 4. まとめと、その先
+## 3. サウンドとファイル
 
 | ファイル | 内容 | 操作 |
 |---|---|---|
-| `CATCH.SL` | 小さなゲーム。ポッサム（スプライト）で、落ちてくる玉（プログラムが描いたパターン）を受ける。レンガの床（タイルマップ）、AY の効果音、ハイスコアを `CATCH.DAT` に残す。玉は少しずつ速くなる | O P かジョイスティックで動く。3 つ落とすと終わり。SPACE でもう一度、Q で終わる |
-| `BANKS.SL` | 8K のページを窓（MMU2）で付け替えて、ページ 31〜55 に書いて読み戻す。ページ 30 に走らせた回数を残す（IDE の中では、走らせるたびに続いて数える） | キーで終わる |
-| `RAINBOW.SL` | `#ASM` の機械語を `MACHINE` で呼ぶ。Z80N の命令 `MUL D,E` | SPACE で終わる |
-| `MODULE.SL` | `#MODULE`: 関数を 8K のページに置き、`ZXN_MODULE(n)` で窓（C000H〜DFFFH）に出してから呼ぶ。モジュールの変数は、ほかのモジュールに替えても残る。0000H〜3FFFH を RAM にする（`CONST __LOWRAM`）使い方も見せる | キーで終わる |
-| `FURUI.SL` | 1 万バイトの配列、`WORK` で変数の場所を決める、スクロールしない画面への出し方 | キーで終わる |
-| `TONE.SL` | AY に一定の音（ラ、周期 249）を出し続ける。チューナーで測ると、AY の周波数（1.75MHz なら 439Hz）が分かる | キーで止まる |
+| `SOUND.SL` | AY 音源レジスタへ直接書き込んで発音（`PORT[$FFFD]`、`PORT[$BFFD]`）。BGM（チャンネル A・B）と効果音（チャンネル C） | 1 レーザー、2 爆発、3 コイン。SPACE で終わる |
+| `MUSIC.SL` | Arkos Tracker の BGM と効果音を、Arkos プレイヤー（`PSGAKM.BIN`）で再生。`//#PAGE` で読み込んだファイルを E000H・B000H・C000H へコピーして使用 | 1 2 3 で効果音を A B C に再生、P で一時停止・再開、SPACE で終わる |
+| `REACT.SL` | ファイルの読み書き（`FOPEN`、`FREAD`、`FWRITE`、`FCLOSE`、`GETREG()` の後の `^CARRY` 判定）。ベスト記録を `REACT.DAT` に保存 | `*` が出たら SPACE。キーで終わる |
 
-## 見本ごとの補足
+## 4. まとめと応用
 
-- `STARS.SL`、`FMANDEL.SL`、`FURUI.SL` は、PC の SLANG コンパイラの見本を、Next の 32 × 24 の画面に合わせて直したものです。
-- `FURUI.SL` の配列（10,001 バイト）は、変数の既定の場所（D000H から。E000H の手前の 1K はスタック）に入らないので、`WORK $A000;` で場所を変えています。
-- `PICTURE.SL` は、`ZXNEXT.NXI` と `ZXNEXT.NXP` を同じフォルダに置いてから走らせます。この 2 つは、PC の SLANG コンパイラの見本（`examples/zxn/zxnext.nxi`、`zxnext.nxp`）の絵をコピーしたものです。ほかの絵にするときは、同じ形（256 × 192、1 ドット 1 バイトの `.NXI` と、512 バイトの `.NXP`）のファイルを、同じ名前で置き替えてください。
-- `REACT.SL` の値は、`*` が出てから SPACE を押すまでに、キーを見た回数です（小さいほど速い）。秒ではありません。CPU の速さで変わります。`REACT.DAT` を消すと、記録も消えます。
-- `SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP` は、PC の SLANG コンパイラの見本（`examples/zxn/spr.spr`、`block.til`、`block.nxp`）をコピーしたものです（`SPR.SPR` で絵があるのは、パターン 0 のポッサムだけです）。差し替えるときは、同じ形（`.SPR` は 1 パターン 256 バイト、`.TIL` は 1 タイル 32 バイト、`.NXP` は 512 バイト）のファイルを、同じ名前で置き替えてください。
-- `SPRITES.SL` と `CATCH.SL` のスプライトの絵は、Positive Possum（ポッサム）です。絵の周りは透明の色（E3H）なので、四角くならずに形のとおりに重なります。
-- `SOUND.SL` の曲は、この見本のために作った短いものです。
-- `CATCH.SL` は `SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP` を使います（`SPRITES.SL`、`TILES.SL` と同じファイル）。
-- `MUSIC.SL` の `PSGAKM.BIN` は、Arkos Tracker 3.7 の AKM の再生部を Next 用にビルドしたものです（SLANG の PC 版のプロジェクトが作りました。MIT ライセンスで、文は `ARKOS.TXT` にあります）。`BGM.AKM`・`SE.AKX` は、SLANG の PC 版の X1 の見本の曲と効果音です（X1 用に作られたものなので、Next では少しゆっくり鳴り、効果音の高さがずれることがあります）。
-- `MODULE.SL` は、モジュールのページと窓の様子（`MMU6=40` など）を画面に出します。書き方は [language.md](language.md) の「モジュール」にあります。
+| ファイル | 内容 | 操作 |
+|---|---|---|
+| `CATCH.SL` | ミニゲーム。ポッサム（スプライト）を操作して、落ちてくる玉（プログラム内で生成したパターン）をキャッチする。レンガの床（タイルマップ）、AY 効果音、ハイスコアを `CATCH.DAT` に保存。玉は徐々に速くなる | O P またはジョイスティックで移動。3 つ落とすと終了。SPACE でもう一度、Q で終わる |
+| `BANKS.SL` | 8KB ページを MMU スロット 2（MMU2）でマッピングを切り替えながら、ページ 31〜55 に書き込んで読み戻すテスト。ページ 30 に実行回数を保存（IDE 内では実行のたびにカウントを継続） | キーで終わる |
+| `RAINBOW.SL` | `#ASM` で記述した機械語ルーチンを `MACHINE` で呼び出す例。Z80N 追加命令 `MUL D,E` を使用 | SPACE で終わる |
+| `MODULE.SL` | `#MODULE` の使用例。関数を 8KB ページに配置し、`ZXN_MODULE(n)` で MMU スロット（C000H〜DFFFH）へマッピングを切り替えて呼び出す。モジュールの変数は別モジュールへ切り替えても保持される。0000H〜3FFFH を RAM 化する（`CONST __LOWRAM`）例も収録 | キーで終わる |
+| `FURUI.SL` | エラトステネスの篩（10,000 までの素数を求めるプログラム）。1 万バイトの配列、`WORK` による変数配置領域の変更、`LOCATE` で 1 画面に並べて表示する方法 | キーで終わる |
+| `TONE.SL` | AY 音源で一定の音（ラ、周期 249）を出し続けるプログラム。チューナーで測定すると AY クロック（1.75MHz なら 439Hz）を確認できる | キーで終わる |
+
+## サンプルごとの補足
+
+- `STARS.SL`、`FMANDEL.SL`、`FURUI.SL` は、PC 版 SLANG コンパイラのサンプルを Next の 32 × 24 画面に合わせて調整したものです。
+- `FURUI.SL` の配列（10,001 バイト）は、既定の変数配置領域（D000H 開始、E000H 手前の 1KB はスタック）に収まらないため、`WORK $A000;` で配置先を変更しています。
+- `PICTURE.SL` は、`ZXNEXT.NXI` と `ZXNEXT.NXP` を同じフォルダに配置してから実行します。この 2 ファイルは PC 版 SLANG コンパイラのサンプル（`examples/zxn/zxnext.nxi`、`zxnext.nxp`）からコピーしたものです。別の画像を表示したい場合は、同じ形式（256 × 192・1 ピクセル 1 バイトの `.NXI` と、512 バイトの `.NXP`）のファイルで同名置き換えしてください。
+- `REACT.SL` のスコアは、`*` が表示されてから SPACE が押されるまでにキーをポーリングした回数です（小さいほど高速）。秒単位ではなく、CPU クロックによって値が変わります。`REACT.DAT` を削除すると記録がリセットされます。
+- `SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP` は、PC 版 SLANG コンパイラのサンプル（`examples/zxn/spr.spr`、`block.til`、`block.nxp`）からコピーしたものです（`SPR.SPR` に絵柄が入っているのはパターン 0 のポッサムのみです）。差し替える場合は、同じ形式（`.SPR` は 1 パターン 256 バイト、`.TIL` は 1 タイル 32 バイト、`.NXP` は 512 バイト）のファイルで同名置き換えしてください。
+- `SPRITES.SL` と `CATCH.SL` のスプライト画像は Positive Possum（ポッサム）です。周囲は透明色（E3H）になっているため、矩形にならず輪郭どおりに背景と合成されます。
+- `SOUND.SL` の曲は、本サンプル用に作成したオリジナルの小曲です。
+- `CATCH.SL` は `SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP` を使用します（`SPRITES.SL`・`TILES.SL` と共通のデータファイルです）。
+- `MUSIC.SL` の `PSGAKM.BIN` は、Arkos Tracker 3.7 の AKM プレイヤーを Next 用にビルドしたものです（PC 版 SLANG コンパイラのプロジェクトによるビルド。MIT ライセンスで、ライセンス本文は `ARKOS.TXT` に収録しています）。`BGM.AKM`・`SE.AKX` は、PC 版 SLANG コンパイラの X1 用サンプルに収録されている曲と効果音です（X1 向けに作られたデータのため、Next ではややゆっくり再生され、効果音の音程がわずかに異なる場合があります）。
+- `MODULE.SL` は、モジュールの配置ページと MMU スロットの状態（`MMU6=40` など）を画面に表示します。`#MODULE` の詳しい記述方法は [language.md](language.md) の「モジュール」を参照してください。

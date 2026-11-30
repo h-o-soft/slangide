@@ -1,6 +1,6 @@
-// REACT.SL - how fast are you? The best score is kept in REACT.DAT.
-// Press SPACE as soon as the star appears. The score is how many times
-// the program looked at the keys before SPACE came: smaller is better.
+// REACT.SL - Reaction time test; saves the best score to REACT.DAT.
+// Press SPACE as soon as the '*' appears. The score counts key-poll
+// iterations until SPACE is pressed (lower is better).
 CONST ESX_MODE_READ = $01;
 CONST ESX_MODE_WRITE = $02;
 CONST ESX_MODE_OPEN_EXIST = $00;
@@ -9,18 +9,18 @@ VAR F, BEST, SCORE, I;
 
 MAIN()
 BEGIN
-  // the best so far (none when the file is not there)
+  // load previous best score (0 if the file does not exist)
   BEST = 0;
   F = FOPEN("REACT.DAT", ESX_MODE_OPEN_EXIST OR ESX_MODE_READ);
-  GETREG();                     // the flags into ^CARRY: 1 = not opened
+  GETREG();                     // read flags into ^CARRY (1 = open failed)
   IF ^CARRY == 0 THEN { FREAD(F, &BEST, 2); FCLOSE(F); }
 
   PRINT("REACTION TEST", /, /);
   IF BEST THEN PRINT("BEST: ", BEST, /) ELSE PRINT("NO BEST YET", /);
   PRINT(/, "PRESS SPACE WHEN THE * APPEARS", /);
-  WHILE INKEY(0) != 0 { }       // keys up first
+  WHILE INKEY(0) != 0 { }       // wait until all keys are released
 
-  // wait for a while; SPACE now is too soon
+  // random delay; pressing SPACE early is a false start
   SCORE = 0;
   FOR I = 1 TO 20000 + RND(30000)
   BEGIN
@@ -41,7 +41,7 @@ BEGIN
       IF ^CARRY == 0 THEN {
         FWRITE(F, &BEST, 2);
         FCLOSE(F);
-        PRINT("A NEW BEST! SAVED.", /);
+        PRINT("NEW BEST! SAVED.", /);
       }
     }
   }

@@ -4,6 +4,8 @@
 
 English: [README.en.md](README.en.md)
 
+ダウンロード: [最新版の配布 ZIP（GitHub Releases）](https://github.com/h-o-soft/slangide/releases/latest)
+
 ![SLANG IDE のエディタ（Next 版）。HELLO.SL を開き、EXTEND W で NEX ファイルを書き出したところ](manual/images/editor.png)
 
 ## 概要
@@ -22,27 +24,27 @@ SLANG IDE は、実機上でそのまま動作するエディタ兼コンパイ�
 | 対応機種 | 動作環境（OS） | 出力形式 | 配布ファイル | マニュアル |
 |---|---|---|---|---|
 | ZX Spectrum Next | NextZXOS | NEX | `SLANGIDE-<バージョン>.zip` | [manual/README.md](manual/README.md) |
-| X1（X1turbo） | LSX-Dodgers 1.63 / 1.62c | COM | `SLANGIDE-X1-<バージョン>.zip` | [manual-x1/README.md](manual-x1/README.md) |
+| X1（X1turbo） | LSX-Dodgers 1.62c 以降 | COM | `SLANGIDE-X1-<バージョン>.zip` | [manual-x1/README.md](manual-x1/README.md) |
 
 エディタ・コンパイラ・ファイラーの操作方法および SLANG の言語仕様は両機種で共通です。機種固有の詳細は各マニュアルを参照してください。主な違いは次のとおりです。
 
 - **コマンドキー**: Next 版は `EXTEND` + 文字キー（例：`EXTEND R` で実行）、X1 版は `ESC` + 文字キー（例：`ESC R` で実行）。
 - **動作要件**:
   - Next 版: ZX Spectrum Next（コア 3.1.10 以上、NextZXOS 2.08 以上）と書き込み可能な SD カード。
-  - X1 版: X1turbo、LSX-Dodgers 1.63 または 1.62c、EMM（512KB）または HDD。
-- **ライブラリ**: Next 版は Next 固有機能（スプライト、タイルマップ、Layer 2、AY サウンドなど）向けの関数を内蔵しています。X1 版は X1 の画面（テキスト・PCG・グラフィック）やサウンドを扱う関数およびライブラリ（`.LIB`）を同梱しています。
+  - X1 版: X1turbo、LSX-Dodgers 1.62c 以降（配布物は 1.64）、EMM（512KB）または HDD（EMM が 320KB などで小さいときも HDD で動く）。
+- **ライブラリ**: Next 版は Next 固有機能（スプライト、タイルマップ、Layer 2、AY サウンド、PCM、DMA など）向けの関数を内蔵しています。X1 版は X1 の画面（テキスト・PCG・グラフィック）やサウンドを扱う関数およびライブラリ（`.LIB`）を同梱しています。
 - **マニュアル**: Next 版は日本語と英語、X1 版は日本語のみです。
 
 ## X1 版と LSX-Dodgers について
 
-- X1 版は **LSX-Dodgers 1.63 と 1.62c のみ** に対応しています（LSX-Dodgers 内部の固定アドレスや内部挙動に依存しているため。両バージョンではその位置が共通です）。
-- 起動時に LSX-Dodgers のバージョンを確認し、X1 用の 1.62 または 1.63 でない場合は `SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.` と表示して何も変更せず LSX-Dodgers に戻ります。
-  - LSX-Dodgers から取得できるバージョン情報は「1.62」「1.63」までで、1.62c かどうかといった細かな差異は判別できません。1.62 系を使用する場合は必ず 1.62c を使用してください。
+- X1 版は **LSX-Dodgers 1.62c 以降** に対応しています。LSX-Dodgers 内部の固定アドレスや内部挙動に依存しており、1.62c・1.63・1.64 ではその位置が共通であることを確認しています。
+- 起動時に LSX-Dodgers のバージョンと内部の作業領域の位置を確認し、X1 用の 1.62 以降でない場合や、作業領域の位置が異なる場合は `SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.` と表示して何も変更せず LSX-Dodgers に戻ります。
+  - LSX-Dodgers から取得できるバージョン情報は「1.62」「1.63」のような形で、1.62c かどうかといった細かな差異は判別できません。1.62 系を使用する場合は必ず 1.62c を使用してください。
 - X1 版の配布 ZIP には 3 種類の形式を同梱しています。
-  - **VHD**（`SLANGIDE.VHD`）: LSX-Dodgers 1.63 が起動する HDD イメージに、IDE・サンプル・ライブラリをすべて収録したもの。
-  - **D88**（`SLANGIDE.D88`）: LSX-Dodgers 1.63 の起動ディスク（2D）に、IDE・ライブラリ・一部のサンプルを収録したもの。
-  - **個別ファイル**（`SLANGIDE` フォルダ）: お手持ちの LSX-Dodgers 1.63 ディスクへコピーして使うためのファイル群（1.62c ではディレクトリ拡張時の LSX-Dodgers 側の不具合に遭遇する場合があるため、VHD または D88 を使用してください）。
-- VHD および D88 に収録している LSX-Dodgers は、[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) の 1.63 です（MIT ライセンス）。
+  - **VHD**（`SLANGIDE.VHD`）: LSX-Dodgers 1.64 が起動する HDD イメージに、IDE・サンプル・ライブラリをすべて収録したもの。
+  - **D88**（`SLANGIDE.D88`）: LSX-Dodgers 1.64 の起動ディスク（2D）に、IDE・ライブラリ・一部のサンプルを収録したもの。
+  - **個別ファイル**（`SLANGIDE` フォルダ）: お手持ちの LSX-Dodgers 1.63 以降のディスクへコピーして使うためのファイル群（1.62c ではディレクトリ拡張時の LSX-Dodgers 側の不具合に遭遇する場合があるため、VHD または D88 を使用してください）。
+- VHD および D88 に収録している LSX-Dodgers は、[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) の 1.64 です（MIT ライセンス）。
 
 ## ライセンス
 
@@ -53,7 +55,7 @@ SLANG IDE は、実機上でそのまま動作するエディタ兼コンパイ�
 ## 連絡先・ダウンロード
 
 - 不具合報告や質問は GitHub の Issue までお願いします。
-- 最新版の配布 ZIP は GitHub Releases で公開しています（Next 版と X1 版の 2 種類）。
+- 最新版の配布 ZIP は [GitHub Releases](https://github.com/h-o-soft/slangide/releases/latest) で公開しています（Next 版と X1 版の 2 種類）。
 - 変更履歴: [dist/CHANGES.md](dist/CHANGES.md)
 - リポジトリ: https://github.com/h-o-soft/slangide
 - ビルド方法・テスト方法（開発者向け）: [docs/development.md](docs/development.md)

@@ -534,5 +534,10 @@ class Swp(X1Machine):
         self.assertEqual(self.efile(SWP), mine)
 
 
+# LSX-Dodgers 1.64's folder calls (the model's: docs/x1.md): the same tests
+class Swp164(Swp):
+    lsx_version = 0x0164
+
+
 if __name__ == "__main__":
     unittest.main()

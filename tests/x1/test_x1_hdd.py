@@ -9,7 +9,7 @@ import unittest
 
 from x1.harness_x1 import EMM_512K, X1Machine, build, setup
 from x1.test_x1_compiler import COMPILE_STEPS, crlf
-from x1.test_x1_run import X1Run
+from x1.test_x1_run import MapTests, X1Run
 import x1.test_x1_turbo as turbo
 import x1.test_x1_backup as backup
 
@@ -305,6 +305,160 @@ class Hdd(HddBase):
         gmove = self.ksym["K_GATE"] + self.ksym["G_MOVE"] - self.lay["RT_BASE"]
         self.assertEqual(self.m.x1_peek(gmove), 0x7A)
         self.assertEqual(set(self.m.x1_peek(self.lay["HD_BASE"] + i) for i in range(0x206)), {0})
+
+
+EMM_320K = 320 * 1024        # the X1's own EMM: too small for the pages (47 of 8K)
+
+
+class SmallEmm(HddBase):
+    """An EMM too small for the pages: the hard disk's files when the IDE's
+    folder is on one, the EMM not touched (a RAM disk on it stays); else a
+    message that says both. KSTART.ASM EM_SETUP_SMALL."""
+
+    def small(self, size=EMM_320K, edisk=False):
+        self.emm(size, fill=0x5A, edisk=edisk)
+        if edisk:
+            self.m.x1_efile_put(b"KEEP.TXT", self.keep, len(self.keep))
+        return self.emm_bytes(0, size)
+
+    def screen_at_the_load(self):
+        self.m.x1_break_at(self.ksym["D_LOAD"])
+        self.assertEqual(self.m.x1_run(100_000_000), 3)
+        self.m.x1_break_at(65536)
+        return "\n".join(bytes(self.m.x1_tvram(r * 80 + c) for c in range(80)).decode("latin-1").rstrip()
+                         for r in range(24))
+
+    def test_the_hard_disks_files(self):
+        emm = self.small()
+        self.start()
+        self.assertIn("The EMM is too small for the IDE: the hard disk is used", self.screen_at_the_load())
+        self.to_key_wait()
+        self.assertEqual(self.files(), names())
+        for label in ("EM_READ", "EM_WRITE", "EM_FILL", "SW_DONE"):
+            self.assertEqual(self.m.x1_peek(self.ksym[label]), 0xC3, label)     # (HDDRV.ASM's)
+        self.assertEqual(self.emm_bytes(0, EMM_320K), emm)
+        self.start()                                    # the second time: the files used again
+        shown = self.screen_at_the_load()
+        self.assertIn("The EMM is too small for the IDE", shown)
+        self.assertIn("Using SLIDE??.SWP on the hard disk", shown)
+        self.to_key_wait()
+        self.assertEqual(self.files(), names())
+        self.assertEqual(self.emm_bytes(0, EMM_320K), emm)
+
+    def test_a_ram_disk_on_it_stays(self):
+        # E: formatted on the small EMM (before, "not enough room on E:"):
+        # the hard disk's files, E: and all of the EMM as they were
+        emm = self.small(edisk=True)
+        self.start()
+        self.to_key_wait()
+        self.assertEqual(self.files(), names())
+        self.assertEqual(self.emm_bytes(0, EMM_320K), emm)
+        self.assertEqual(self.efile("KEEP.TXT"), self.keep)
+        self.assertIsNone(self.efile("SLANGIDE.SWP"))
+
+    def test_no_hard_disk(self):
+        # not on a hard disk (or no room below LSX's BDOS for its code): the
+        # EMM's message, which says both; nothing written
+        for edisk in (False, True):
+            for how in ("an FD", "LSX low"):
+                with self.subTest(edisk=edisk, how=how):
+                    emm = self.small(edisk=edisk)
+                    self.disk_size = (1000, 800) if how == "an FD" else HDD_SIZE
+                    self.start(tpa_top=self.lay["HD_BASE"] + 0x100 if how == "LSX low" else None)
+                    self.stopped("SLANGIDE: the EMM is too small (426KB or more needed),\r\n"
+                                 "and the IDE's folder is not on a hard disk (LD-hdd).\r\n")
+                    self.assertEqual(self.emm_bytes(0, EMM_320K), emm)
+                    self.disk_size = HDD_SIZE
+
+    def test_the_hard_disks_other_refusals_are_their_own(self):
+        theirs = b"someone's" * 100
+        (self.home / "SLIDE20.SWP").write_bytes(theirs)
+        emm = self.small()
+        self.start()
+        self.run_to_lsx()
+        self.assertIn("some of SLIDE00.SWP-SLIDE46.SWP are not in the IDE's folder", self.console())
+        self.assertNotIn("too small", self.console())
+        self.assertEqual(self.files(), ["SLIDE20.SWP"])
+        self.assertEqual(self.emm_bytes(0, EMM_320K), emm)
+
+    def test_the_size_that_just_fits(self):
+        # the pages just fit (EMM.ASM's layout): the EMM, with a hard disk
+        # there too; 512 bytes less: the hard disk's files
+        n = self.ksym["EM_NPAGES"]
+        need = n // 7 * 0x10000 + 0x600 + n % 7 * 0x2000
+        self.emm(need, header=True)
+        self.start()
+        self.to_key_wait()
+        self.assertEqual(self.files(), [])
+        self.assertNotEqual(self.m.x1_peek(self.ksym["EM_READ"]), 0xC3)
+        self.small(need - 512)
+        self.start()
+        self.to_key_wait()
+        self.assertEqual(self.files(), names())
+
+    def test_e_that_holds_the_swap_file_is_used(self):
+        # 400KB with E: formatted: too small for the EMM as it is (426KB), but
+        # E: holds SLANGIDE.SWP (377 clusters of its 381): E:, as before, with a
+        # hard disk there or not
+        for disk in (HDD_SIZE, (1000, 800)):
+            with self.subTest(disk=disk):
+                self.emm(400 * 1024, edisk=True)
+                self.m.x1_efile_put(b"KEEP.TXT", b"kept", 4)
+                self.disk_size = disk
+                self.start()
+                self.to_key_wait()
+                self.assertEqual(self.files(), [])
+                self.assertIsNotNone(self.efile("SLANGIDE.SWP"))
+                self.assertEqual(self.efile("KEEP.TXT"), b"kept")
+                self.disk_size = HDD_SIZE
+
+    def test_e_without_room_on_a_small_emm(self):
+        # 400KB with E: too full for the swap file: the EMM too small as it is,
+        # so the hard disk's files (E: as it was); with no hard disk, the EMM's
+        # message (not "make room": FORMAT E: would not do)
+        big = bytes(100 * 1024)
+        for disk, said in ((HDD_SIZE, None), ((1000, 800), "the EMM is too small (426KB or more needed),")):
+            with self.subTest(disk=disk):
+                self.emm(400 * 1024, edisk=True)
+                self.m.x1_efile_put(b"BIG.DAT", big, len(big))
+                emm = self.emm_bytes(0, 400 * 1024)
+                self.disk_size = disk
+                self.start()
+                if said is None:
+                    self.to_key_wait()
+                    self.assertEqual(self.files(), names())
+                else:
+                    self.stopped(said)
+                self.assertEqual(self.emm_bytes(0, 400 * 1024), emm)
+                self.assertIsNone(self.efile("SLANGIDE.SWP"))
+                for f in self.home.glob("SLIDE*.SWP"):
+                    f.unlink()
+                self.disk_size = HDD_SIZE
+
+    def test_a_full_e_on_a_large_emm(self):
+        # 512KB with E: too full for the swap file (a RAM disk with 400KB of
+        # files): the hard disk's files, said, E: and the EMM as they were;
+        # with no hard disk, E:'s message as before (make room, or FORMAT E:)
+        big = bytes(400 * 1024)
+        for disk in (HDD_SIZE, (1000, 800)):
+            with self.subTest(disk=disk):
+                self.emm(EMM_512K, edisk=True)
+                self.m.x1_efile_put(b"BIG.DAT", big, len(big))
+                emm = self.emm_bytes(0, EMM_512K)
+                self.disk_size = disk
+                self.start()
+                if disk == HDD_SIZE:
+                    self.assertIn("No room on E: for the IDE: the hard disk is used", self.screen_at_the_load())
+                    self.to_key_wait()
+                    self.assertEqual(self.files(), names())
+                else:
+                    self.stopped("not enough room on E: (make room, or FORMAT E:)")
+                self.assertEqual(self.emm_bytes(0, EMM_512K), emm)
+                self.assertEqual(self.efile("BIG.DAT"), big)
+                self.assertIsNone(self.efile("SLANGIDE.SWP"))
+                for f in self.home.glob("SLIDE*.SWP"):
+                    f.unlink()
+                self.disk_size = HDD_SIZE
 
 
 class HddRunBase(X1Run):
@@ -720,6 +874,52 @@ class HddTurbo(HddRun):
     def test_edit_compile_run_and_quit(self):
         super().test_edit_compile_run_and_quit()
         self.assertGreater(self.m.x1_ctc0(2), 0)                         # (it did watch)
+
+
+# LSX-Dodgers 1.64's folder calls (the model's: docs/x1.md): the same tests;
+# what 1.64 does otherwise is said where it differs.
+class Hdd164(Hdd):
+    lsx_version = 0x0164
+
+    @unittest.skip("1.62c and 1.63: 1.64 does not use the root (test_an_unreadable_folder_stops_the_start)")
+    def test_the_root_searched_instead(self):
+        pass
+
+    def test_an_unreadable_folder_stops_the_start(self):
+        # 1.64 answers a folder it cannot read with an error, not the root:
+        # the 16H of a file the IDE makes fails, the start stops (as for no
+        # room) and nothing is made in the root
+        root = self.disk / "A"
+        self.start()
+        self.m.x1_bdos_root_fallback(0x16, 4, 1)
+        self.stopped("not enough room on the hard disk")
+        self.assertEqual(sorted(p.name for p in root.glob("SLIDE*")), [])
+
+
+class HddNotTheIdes164(HddNotTheIdes):
+    lsx_version = 0x0164
+
+
+class SmallEmmRun(HddRunBase):
+    """The editor, a compile, a run and the end with a 320KB EMM there: the
+    hard disk's files, as with no EMM; the EMM as it was."""
+
+    def setUp(self):
+        super().setUp()
+        self.emm(EMM_320K, fill=0x5A)
+
+    def test_edit_compile_run_and_quit(self):
+        HddRun.test_edit_compile_run_and_quit(self)
+        self.assertEqual(set(self.emm_bytes(0, EMM_320K)), {0x5A})
+
+
+class HddMapAtStart(MapTests, HddRunBase):
+    """ESC M right after a start with the hard disk's files (used again from
+    the second start): "No map yet" (test_x1_run.MapTests)."""
+
+    def test_no_map_on_a_second_start(self):
+        super().test_no_map_on_a_second_start()
+        self.assertEqual(self.files(), names())
 
 
 if __name__ == "__main__":

@@ -32,9 +32,12 @@
 ; the gate calls it for RR_END, RR_STOP, RR_BREAK and RR_FRAME (__IYCHK
 ; stops before the frame is used, so the program's memory is intact).
 ;
-; LSX's page is EEH (LSX-Dodgers 1.62c/1.63: _CTCVEC EEC0H, CRTCD EEB0H). The
-; runtime finds it from the warm boot address at 0001H, which the IDE points
-; at its gate, so SLANGINIT and WIDTH write the fixed addresses.
+; LSX's work area (LSXWORK) is the page EEH, which the IDE checks as it
+; starts (KS_LSXVER). The x1 SLANGINIT takes it from the warm boot address at
+; 0001H, which the IDE points at its gate, so this SLANGINIT puts it; the
+; runtime reads LSX's work (INKEY(0)'s key held, the cursor, WIDTH's CRTC
+; table, the CTC) from LSXWORK, and nothing else reads 0001H for it
+; (tools/build.py checks that).
 ;
 ; The wrappers return what the original returns: AF, BC, DE and HL as
 ; X__ORIG leaves them (libmag looks at A after FOPEN). FCLOSE returns HL and
@@ -46,9 +49,10 @@
 ; @name SLANGINIT
 ; @resident local
 ; @calls sWORK,LSXCALLS,__IYCHK
-; As the x1 SLANGINIT (WORK cleared, RUNTIME_INIT, _CTCVEC, IY, MAIN), with
-; the IY check, and back to the IDE with RR_END. It does not save the warm
-; boot address (WBOOTBK) and does not set SP: both are the IDE's.
+; As the x1 SLANGINIT (WORK cleared, LSXWORK, RUNTIME_INIT, _CTCVEC, IY,
+; MAIN), with the IY check, and back to the IDE with RR_END. It does not save
+; the warm boot address (WBOOTBK) and does not set SP: both are the IDE's.
+; LSXWORK is LSX's page EEH (above), not 0001H's.
 LD HL,__WORKEND__
 LD DE,__WORK__+1
 XOR A
@@ -58,8 +62,11 @@ LD C,L
 LD HL,__WORK__
 LD (HL),A
 LDIR
+LD HL,0EE00H                    ; LSX's work area
+LD (LSXWORK),HL
 CALL RUNTIME_INIT
-LD HL,0EEC0H                    ; LSX-Dodgers 1.62c/1.63
+LD HL,(LSXWORK)                 ; its IM 2 table (CTC channel 0 at +C0H)
+LD L,0C0H
 LD (_CTCVEC),HL
 LD IY,__IYWORK
 OR A
@@ -522,89 +529,6 @@ RET
 ; @calls PRT
 LD A,$0D
 JP PRT
-
-
-; @name WIDTH
-; As the x1 WIDTH, but LSX's CRTCD and _HEIGHT are at their LSX-Dodgers 1.62c/1.63
-; addresses (EEB0H, EE97H): the original finds LSX's page from 0001H, which
-; points at the IDE's gate while the program runs.
-; @resident shared
-; @param_count 1
-; @calls sWORK,X1WORK,CTRL0C
-PUSH	BC
-PUSH	DE
-PUSH	HL
-
-LD A,L
-LD	BC,$01FF0
-CP	41
-JR	C,.WIDTH40
-IN	A,(C)
-RRCA
-LD	HL,_C8025L
-JR	C,.SETCRTC
-LD	HL,_C8025H
-JR	.SETCRTC
-.WIDTH40
-IN	A,(C)
-RRCA
-LD	HL,_C4025L
-JR	C,.SETCRTC
-LD	HL,_C4025H
-.SETCRTC
-LD	DE,_CRTCD
-LD	BC,16
-LDIR
-
-LD	HL,_CRTCD
-XOR	A
-.SETCRT1
-LD	BC,01800H
-OUT	(C),A
-INC	C
-INC	B
-OUTI
-INC	A
-CP	12
-JR	NZ,.SETCRT1
-INC	HL
-INC	HL
-LD	BC,01A03H+00100H
-OUTI
-LD	BC,01FD0H+00100H
-OUTI
-
-CALL	CTRL0C
-
-POP	HL
-POP	DE
-POP	BC
-
-; LSX-Dodgers の CRTCD 領域 (LSX_base + $B0, 16 byte) を同期する。
-; これにより LSX 内部の _WIDTH ($+$B1), _PAGE_MINUS ($+$BA),
-; _WIDTH_MINUS ($+$BC), WK1FD0 ($+$BF) が一括更新され、プログラム終了後
-; に LSX がプロンプト再描画で CRTC を再設定しても画面が崩れない。
-; ※ 本実装は LSX_HEIGHT を 25 に固定して運用する (X1 CRTC が 25 行表示
-;   なので物理画面を使い切れる形)。LSX デフォルト (24) から 25 に書き換え
-;   られるので、WIDTH 呼出し以降 LSX 内部の HEIGHT も 25 になる点に注意。
-LD	HL,0EEB0H		; LSX-Dodgers 1.62c/1.63 の CRTCD
-EX	DE,HL			; DE = dest (LSX CRTCD)
-LD	HL,_CRTCD		; HL = source (ローカル 16 byte)
-LD	BC,16
-LDIR
-
-; LSX の _HEIGHT ($+$97) を 25 に書き込む。
-; テンプレート側の _PAGE_MINUS = -WIDTH*25 と整合が取れ、LSX が 25 行目も
-; 使い切るようになる。
-LD	HL,0EE97H		; LSX-Dodgers 1.62c/1.63 の _HEIGHT
-LD	(HL),25
-
-LD	A,(WK1FD0)
-LD	(_WK1FD0),A
-LD	A,(_CRTCD+1)
-LD	(AT_WIDTH),A
-AND	A
-RET
 
 
 ; @name sGETL

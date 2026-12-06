@@ -46,7 +46,7 @@ If you are coming from BASIC, here are the three main differences:
 
 - **No line numbers.** Statement blocks are enclosed in `BEGIN` and `END`. Instead of `GOTO`, you define and call named functions.
 - **Compiled ahead of time.** Your source code is compiled into native Z80/Z80N machine code before running, making it much faster than BASIC.
-- **Direct access to Next hardware.** Call built-in functions for sprites, tilemaps, Layer 2, AY sound, memory paging, and more — or drop into inline Z80N assembly with `#ASM`.
+- **Direct access to Next hardware.** Call built-in functions for sprites, tilemaps, Layer 2, AY sound, PCM sound, DMA, memory paging, and more — or drop into inline Z80N assembly with `#ASM`.
 
 SLANG is a language originally created for S-OS and published in the Japanese computer magazine *Oh!X* in 1988. SLANG IDE lets you write and run it natively on the Next.
 
@@ -55,7 +55,7 @@ SLANG is a language originally created for S-OS and published in the Japanese co
 - **Self-contained on the Next.** Editing, compiling, running, and exporting `.NEX` files all happen on the Next — no PC toolchain or file transfers required.
 - **Instant edit-run cycle.** Press `EXTEND R` to compile and run immediately. If a compile error occurs, `EXTEND E` jumps directly to the offending line.
 - **Native machine-code speed.** Fast enough to update the display every frame for action games and real-time demos.
-- **Full Next hardware support.** Sprites, tilemaps, Layer 2, AY sound, Arkos Tracker music, file I/O, and memory pages. The `CATCH` sample (pictured below) combines sprites, tiles, sound effects, and a high-score file.
+- **Full Next hardware support.** Sprites, tilemaps, Layer 2, AY sound, Arkos Tracker music, PCM sound, file I/O, and memory pages. The `CATCH` sample (pictured below) combines sprites, tiles, sound effects, and a high-score file.
 - **Shareable standalone `.NEX` executables.** A `.NEX` file exported with `EXTEND W` launches directly from the NextZXOS Browser without the IDE, and can bundle graphics and music assets inside.
 - **Safe experimentation.** Your source code is automatically saved before every run. Even if a program hangs and you power-cycle the Next, you can recover your unsaved code the next time you start the IDE.
 
@@ -75,12 +75,12 @@ Further steps (saving, viewing the program's output screen again, etc.) continue
 
 ## Sample Programs
 
-17 sample programs are included. Try opening them in this order, running each with `EXTEND R`, and reading the source code:
+21 sample programs are included. Try opening them in this order, running each with `EXTEND R`, and reading the source code:
 
 1. **Basics**: `HELLO` → `STARS` (bouncing stars with key controls) → `FMANDEL` (floating-point maths) → `INPUT` (number input)
-2. **Next graphics**: `PICTURE` (Layer 2 image) → `SPRITES` (sprites) → `SPR16` (16-colour sprites) → `TILES` (tilemap)
-3. **Sound and files**: `SOUND` (AY sound) → `MUSIC` (Arkos Tracker playback) → `REACT` (saving best records to a file)
-4. **Putting it together**: `CATCH` (mini-game). Beyond that: `BANKS` (memory pages), `RAINBOW` (inline `#ASM`), `MODULE` (splitting large programs), `FURUI`, `TONE`
+2. **Next graphics**: `PICTURE` (Layer 2 image) → `L2DRAW` (lines, boxes and dots on Layer 2) → `SPRITES` (sprites) → `SPR16` (16-colour sprites) → `TILES` (tilemap)
+3. **Sound and files**: `SOUND` (AY sound) → `MUSIC` (Arkos Tracker playback) → `PCM` (sampled sounds) → `REACT` (saving best records to a file) → `PAGELOAD` (loading an image from its file while running)
+4. **Putting it together**: `CATCH` (mini-game). Beyond that: `BANKS` (memory pages), `DMA` (how fast DMA copies), `RAINBOW` (inline `#ASM`), `MODULE` (splitting large programs), `FURUI`, `TONE`
 
 Details and controls for each sample are in [samples.md](samples.md).
 

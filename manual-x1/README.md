@@ -7,13 +7,13 @@ X1 版では、実機上の IDE 内で SLANG プログラムを編集・コン�
 ## 動作要件
 
 - **X1turbo**（turboZ を含む）。X1turbo 以外の X1 でも起動しますが動作保証外です。
-- **LSX-Dodgers 1.63 または 1.62c**。**現行の IDE は LSX-Dodgers 1.63 と 1.62c のみに対応しています**（LSX-Dodgers 内部の固定アドレスや内部挙動に依存しているため。両バージョンではその位置が共通です。他のバージョンや他の DOS では動作しません）。
-  - 起動時に LSX-Dodgers のバージョンを確認し、X1 用の 1.62 または 1.63 でない場合は `SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.` と表示して何も変更せず LSX-Dodgers に戻ります。
-  - LSX-Dodgers から取得できるバージョン情報は「1.62」「1.63」までで、1.62c かどうかといった細かな差異は判別できません。1.62 系を使う場合は必ず 1.62c を使用してください。
+- **LSX-Dodgers 1.62c 以降**（配布の VHD・D88 は 1.64）。IDE は LSX-Dodgers 内部の固定アドレスや内部挙動に依存しています（1.62c・1.63・1.64 ではその位置が共通であることを確認しています。他の DOS では動作しません）。
+  - 起動時に LSX-Dodgers のバージョンと内部の作業領域の位置を確認し、X1 用の 1.62 以降でない場合や、作業領域の位置が異なる場合は `SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.` と表示して何も変更せず LSX-Dodgers に戻ります。
+  - LSX-Dodgers から取得できるバージョン情報は「1.62」「1.63」のような形で、1.62c かどうかといった細かな差異は判別できません。1.62 系を使う場合は必ず 1.62c を使用してください。
 - **EMM（外付け RAM ボード）512KB、または HDD**。IDE はエディタ・コンパイラ・ライブラリ・テキストを格納する「作業領域」を必要とします。
-  - EMM がある場合は EMM を作業領域として使用します（最も高速な構成です）。容量が不足していると起動できません（`SLANGIDE: the EMM is too small.`）。
-  - EMM がない場合は、**IDE を HDD 上に配置すれば** HDD 上のスワップファイルを作業領域として動作します（後述「EMM のない X1 での運用（HDD モード）」）。LSX-Dodgers に HDD ドライバ（LD-hdd）が必要です。
-  - EMM も HDD もない（FD のみの）X1 では動作しません。
+  - EMM がある場合は EMM を作業領域として使用します（最も高速な構成です）。426KB 以上が必要です（512KB の EMM なら足ります）。
+  - EMM がない場合、または EMM が小さい場合（純正の 320KB など）は、**IDE を HDD 上に配置すれば** HDD 上のスワップファイルを作業領域として動作します（後述「EMM のない X1 での運用（HDD モード）」）。LSX-Dodgers に HDD ドライバ（LD-hdd）が必要です。
+  - EMM も HDD もない（FD のみの）X1、および小さい EMM と FD だけの X1 では動作しません（`SLANGIDE: the EMM is too small (426KB or more needed),` と、次の行に `and the IDE's folder is not on a hard disk (LD-hdd).`）。
 - FD または HDD（EMM がある場合）。
 
 X1turbo では EMM の読み書きに DMA を使用します（起動時に自動判定し、使用できない場合は CPU 転送へ自動的に切り替わります。特別な設定は不要です）。
@@ -24,21 +24,21 @@ X1 版の配布 ZIP（`SLANGIDE-X1-<バージョン>.zip`）には、同じ IDE 
 
 | 形式 | 内容 | おすすめの用途 |
 |---|---|---|
-| `SLANGIDE.VHD` | LSX-Dodgers 1.63 が起動する 32MB HDD イメージ。`\SLANGIDE` に IDE・ライブラリ（`.LIB`）・全サンプルを収録 | HDD 搭載 X1、HDD 対応エミュレータ |
-| `SLANGIDE.D88` | LSX-Dodgers 1.63 の起動ディスク（2D）。LSX コマンドは必要最小限。`\SLANGIDE` に IDE・ライブラリ・一部サンプルを収録 | FD + EMM 環境の X1、エミュレータ |
-| `SLANGIDE` フォルダ | `SLANGIDE.COM`・`SLANGIDE.DAT`・ライブラリ・全サンプルの個別ファイル群 | 手持ちの LSX-Dodgers 1.63 ディスクへ配置する場合（1.62c では VHD か D88 を推奨。後述「配置と起動」） |
+| `SLANGIDE.VHD` | LSX-Dodgers 1.64 が起動する 32MB HDD イメージ。`\SLANGIDE` に IDE・ライブラリ（`.LIB`）・全サンプルを収録 | HDD 搭載 X1、HDD 対応エミュレータ |
+| `SLANGIDE.D88` | LSX-Dodgers 1.64 の起動ディスク（2D）。LSX コマンドは必要最小限。`\SLANGIDE` に IDE・ライブラリ・一部サンプルを収録 | FD + EMM 環境の X1、エミュレータ |
+| `SLANGIDE` フォルダ | `SLANGIDE.COM`・`SLANGIDE.DAT`・ライブラリ・全サンプルの個別ファイル群 | 手持ちの LSX-Dodgers 1.63 以降のディスクへ配置する場合（1.62c では VHD か D88 を推奨。後述「配置と起動」） |
 
-- VHD および D88 に収録している LSX-Dodgers は 1.63 です（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers)、MIT ライセンス。ZIP 内の `LICENSE-LSX-Dodgers.txt`）。
+- VHD および D88 に収録している LSX-Dodgers は 1.64 です（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers)、MIT ライセンス。ZIP 内の `LICENSE-LSX-Dodgers.txt`）。
 - **VHD**: X1 またはエミュレータの HDD として起動すると LSX-Dodgers が立ち上がります。HDD ドライブ（LD-hdd では `H:`）へ移動し、`CD \SLANGIDE`、`SLANGIDE` と入力します。EMM がなくても HDD モードで動作します（後述「EMM のない X1 での運用（HDD モード）」）。
 - **D88**: FD に書き出すかエミュレータへマウントして起動すると LSX-Dodgers が立ち上がります。`CD \SLANGIDE`、`SLANGIDE` と入力します。FD のみでは作業領域を確保できないため EMM が必須です。
   - 2D ディスクの容量制限により、サンプルは一部（`MANDEL.SL`・`FURUI.SL`・`FMANDEL.SL`・`LINE.SL`・`SCREEN.SL`・`SOUND.SL`・`INPUT.SL`・`MAGICSMP.SL`・`STARS_X1.SL`・`SPRTEST.SL`・`MUSIC.SL`、および `MUSIC.SL` が読み込む `PSGAKM.BIN`・`BGM.AKM`・`SE.AKX`・`ARKOS.TXT`）のみ収録しています。その他のサンプルは VHD または `SLANGIDE` フォルダから使用してください。
-  - 空き容量を確保するため、LSX-Dodgers のコマンドは `HDD.COM`・`MODE.COM`・`SC.COM`・`EMM.COM`・`FORMAT.COM`・`FAKEFREE.COM` のみに絞っています（その他のコマンドは VHD のルートまたは LSX-Dodgers 配布ディスクにあります）。ディスクの空き容量は約 36KB です。
+  - 空き容量を確保するため、LSX-Dodgers のコマンドは `HDD.COM`・`MODE.COM`・`SC.COM`・`EMM.COM`・`FORMAT.COM`・`FAKEFREE.COM` のみに絞っています（その他のコマンドは VHD のルートまたは LSX-Dodgers 配布ディスクにあります）。ディスクの空き容量は約 35KB です。
   - **自作プログラムは、ドライブ 1 に空のディスクを入れてそちらに保存することをおすすめします**（例：`B:` のルート）。`ESC L` のファイラーから別ドライブのファイルを開け、保存や `ESC W` の COM 出力も開いているファイルのドライブ・フォルダへ行われます。`#INCLUDE` で `.LIB` を使う場合は、使用する `.LIB` も同じフォルダへコピーしてください（`#INCLUDE` は編集中のファイルと同じフォルダから読み込みます）。
 - **`SLANGIDE` フォルダ**: 下の「配置と起動」の手順で自分のディスクに配置します。
 
 ## 配置と起動
 
-- **個別ファイル（`SLANGIDE` フォルダ）を自分のディスクへ配置する場合は、LSX-Dodgers 1.63 を使用してください**（FD・HDD および EMM の有無を問いません）。1.62c にはディレクトリが 1 クラスタ分埋まった際の拡張処理に不具合があり、`SLANGIDE` フォルダの中身をコピーする際（ディスクによっては 31 ファイル目以降）や IDE 初回起動時に問題が発生することがあります（後述「つまずきやすい所」および「EMM のない X1 での運用（HDD モード）」）。**1.62c 環境では配布の VHD または D88 を使用してください**（中の `\SLANGIDE` ディレクトリはあらかじめ拡張済みです）。
+- **個別ファイル（`SLANGIDE` フォルダ）を自分のディスクへ配置する場合は、LSX-Dodgers 1.63 以降を使用してください**（FD・HDD および EMM の有無を問いません）。1.62c にはディレクトリが 1 クラスタ分埋まった際の拡張処理に不具合があり、`SLANGIDE` フォルダの中身をコピーする際（ディスクによっては 31 ファイル目以降）や IDE 初回起動時に問題が発生することがあります（後述「つまずきやすい所」および「EMM のない X1 での運用（HDD モード）」）。**1.62c 環境では配布の VHD または D88 を使用してください**（中の `\SLANGIDE` ディレクトリはあらかじめ拡張済みです）。
 
 1. ディスクに `\SLANGIDE` フォルダを作成し、ZIP の `SLANGIDE` フォルダの中身（`SLANGIDE.COM`・`SLANGIDE.DAT`、`#INCLUDE` 用の `.LIB` ライブラリ、サンプル）をコピーします（VHD と D88 には収録済みです）。
 2. LSX-Dodgers でそのドライブとフォルダへ移動し、`SLANGIDE` と入力します（例：`A:` → `CD \SLANGIDE` → `SLANGIDE`）。
@@ -49,7 +49,7 @@ X1 版の配布 ZIP（`SLANGIDE-X1-<バージョン>.zip`）には、同じ IDE 
 
 IDE は起動時に EMM の使用方式を以下のように自動選択します。
 
-- **`E:` が RAM ディスクになっている場合**（LSX-Dodgers で `FORMAT E:` 済みの `E:` がある場合）: `E:` に `SLANGIDE.SWP`（約 377KB）を作成して作業領域として使用します。`E:` 上の他のファイルはそのまま維持されます。新規作成時に空き容量が不足していると起動できません（`SLANGIDE: not enough room on E: (make room, or FORMAT E:).`。既存の `SLANGIDE.SWP` を再利用する場合は追加の空きは不要です）。
+- **`E:` が RAM ディスクになっている場合**（LSX-Dodgers で `FORMAT E:` 済みの `E:` がある場合）: `E:` に `SLANGIDE.SWP`（約 377KB）を作成して作業領域として使用します。`E:` 上の他のファイルはそのまま維持されます。新規作成時に空き容量が不足している場合、IDE フォルダが HDD 上なら HDD モードで動作します（`No room on E: for the IDE: the hard disk is used (slower).` と表示。`E:` の中身はそのまま）。HDD 上でなければ起動できません（`SLANGIDE: not enough room on E: (make room, or FORMAT E:).`）。既存の `SLANGIDE.SWP` を再利用する場合は追加の空きは不要です。
   - `SLANGIDE.SWP` は IDE を終了しても残り、次回起動時に再利用されます（`Using E:SLANGIDE.SWP...` と表示され、再作成を省くため 2 回目以降の起動が速くなります）。不要になった場合は、IDE 終了後に `DEL E:SLANGIDE.SWP` で削除してかまいません（次回起動時に再作成されます）。
   - IDE の実行中、`E:` の `SLANGIDE.SWP` はファイラー等から開く・作成・削除・リネームできません。
   - `SLANGIDE: E:SLANGIDE.SWP could not be read; it was left as it was.` と表示された場合は、再度起動してください（`E:` の読み込みエラーであり、ファイル自体は変更されていません）。
@@ -68,6 +68,10 @@ IDE は起動時に EMM の使用方式を以下のように自動選択しま�
 
 EMM がない環境でも、IDE フォルダが HDD（2MB 以上のドライブ）上にあれば、そのフォルダ内にスワップファイル `SLIDE00.SWP`〜`SLIDE46.SWP`（47 個、各 8KB 強）を作成して作業領域として使用します。
 
+- **EMM が小さい（426KB 未満。純正の 320KB など）場合も、HDD モードで動作します。** 起動時に `The EMM is too small for the IDE: the hard disk is used (slower).` と表示されます。このとき IDE は EMM に一切書き込まないため、EMM 上の `E:`（RAM ディスク）の内容はそのまま残ります。
+  - ただし `E:` を FORMAT 済みで、`E:` に `SLANGIDE.SWP`（約 377KB）を作れる空きがある場合は、従来どおり `E:` を使います（426KB 未満でも、たとえば 400KB の EMM なら `E:` が空けば入ります）。
+- **EMM が十分でも、`E:` に `SLANGIDE.SWP` を作る空きが無い場合**（`E:` にファイルが多いなど）も、IDE フォルダが HDD 上なら HDD モードで動作します（`No room on E: for the IDE: the hard disk is used (slower).`）。`E:` の中身はそのまま残ります。速い EMM で使うには、`E:` の空きを作ってから起動してください。
+
 - 初回起動時は `Making SLIDE??.SWP on the hard disk (about 380KB)...` と表示され、作成完了後にエディタが起動します（1 分ほどかかります）。
 - **スワップファイルは IDE 終了後（`ESC Q`）も残り、次回起動時に再利用されます**（`Using SLIDE??.SWP on the hard disk...`）。2 回目以降の起動は高速化されます（30 秒ほど）。
 - 作業領域内のコンポーネント（エディタ・コンパイラ・ライブラリ）が `SLANGIDE.DAT` と一致していれば、`SLANGIDE.DAT` の再読み込みも省略します（起動のたびに検証し、不一致なら読み込み直します）。
@@ -76,7 +80,7 @@ EMM がない環境でも、IDE フォルダが HDD（2MB 以上のドライブ�
 - 初回起動時には HDD に約 450KB の空き容量が必要です（実データは約 380KB ですがクラスタ単位で切り上げられるため、クラスタが大きいディスクではさらに空きが必要です）。不足時は `SLANGIDE: not enough room on the hard disk (about 450KB).` で停止し、作成途中のファイルを削除します。
 - **EMM 構成より動作は遅くなります**: エディタのスクロール、ファイル読み込み、コンパイル（2〜3 倍程度）、実行後の復帰（数秒増加）などに待ち時間が増えます。
 - 大容量 HDD では LSX-Dodgers の `DIR` 等が遅く感じることがあります（空き容量計算のため FAT 全体を読み込む仕様によるもの）。必要に応じて LSX-Dodgers の `FAKEFREE` を併用できます（空き容量の表示仕様が変わるため、詳細は LSX-Dodgers のドキュメントを参照してください）。IDE 自体は HDD の空き容量を問い合わせないため、`FAKEFREE` の有無で IDE の速度は変わりません。
-  - なお `FAKEFREE` の設定値は全ドライブの空き容量に適用されます。`E:` の RAM ディスク（`E:SLANGIDE.SWP`）を新規作成する際は IDE が `E:` の空きを問い合わせるため、`FAKEFREE` の値が小さい（約 380KB 未満）と実際の空きがあっても `SLANGIDE: not enough room on E: ...` で停止します（既存の `SLANGIDE.SWP` 再利用時は問い合わせません）。
+  - なお `FAKEFREE` の設定値は全ドライブの空き容量に適用されます。`E:` の RAM ディスク（`E:SLANGIDE.SWP`）を新規作成する際は IDE が `E:` の空きを問い合わせるため、`FAKEFREE` の値が小さい（約 380KB 未満）と実際の空きがあっても空き不足と判断し、IDE フォルダが HDD 上なら HDD モード、そうでなければ `SLANGIDE: not enough room on E: ...` で停止します（既存の `SLANGIDE.SWP` 再利用時は問い合わせません）。
 - **LSX-Dodgers 1.62c での注意点**: IDE フォルダ内にファイルが多い場合（`.LIB` やサンプルをすべて置いた場合など）、`SLIDE??.SWP` の作成途中で停止することがあります。1.62c にはディレクトリが 1 クラスタ分埋まって拡張される際の不具合があるためです（HDD・FD 問わず、IDE 以外のファイル作成でも発生します）。1.63 では修正されています。
   - 空き容量が十分な場合: 作成したファイルが見えなくなり、`SLANGIDE: the files on the hard disk could not be used (another LSX?).` で停止します。
   - 空き容量が少ない場合（1.62c がディレクトリ拡張で 256 クラスタ確保しようとするため）: `SLANGIDE: not enough room on the hard disk (about 450KB).` で停止します。
@@ -91,7 +95,7 @@ EMM がない環境でも、IDE フォルダが HDD（2MB 以上のドライブ�
 
 ## キー操作
 
-Next 版の `EXTEND` キーは、X1 版では **`ESC`** キーに対応します。`ESC` を押してから続けて 1 文字押します（`ESC R` で実行、`ESC C` でコンパイル、`ESC S` で保存、`ESC A` で名前を付けて保存、`ESC L` でファイラー、`ESC Q` で終了）。エディタ最下行の案内（`ESC: R run S save L load Q quit`）と `ESC` 押下時のガイド（`ESC: R run, C compile, ...`）は `ESC` で表示されます。一部のメッセージに `EXTEND A` と表示された場合は `ESC A` に読み替えてください。
+Next 版の `EXTEND` キーは、X1 版では **`ESC`** キーに対応します。`ESC` を押してから続けて 1 文字押します（`ESC R` で実行、`ESC C` でコンパイル、`ESC S` で保存、`ESC A` で名前を付けて保存、`ESC L` でファイラー、`ESC Q` で終了）。エディタ最下行の案内（`ESC: R run S save L load Q quit`）と `ESC` 押下時のガイド（`ESC: R run, C compile, ...`）も、エラーなどのメッセージも、`ESC` で表示されます。
 
 | X1 のキー | 機能 |
 |---|---|
@@ -148,7 +152,7 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 
 実行したプログラムがハングアップして IPL リセットで LSX-Dodgers からやり直した場合、IDE を再起動すると `The IDE stopped while a program ran.` と表示され、実行前のテキストを復元するか確認されます（`Y` で復元）。
 
-- 復元されたテキストにはファイル名が付いていません。`The text is back: save it with EXTEND A (名前 in フォルダ).` と表示されるので、`ESC A` で名前を付けて保存してください。
+- 復元されたテキストにはファイル名が付いていません。`The text is back: save it with ESC A (名前 in フォルダ).` と表示されるので、`ESC A` で名前を付けて保存してください。
 - `E:SLANGIDE.SWP` を作業領域とする構成でも、`SLANGIDE.SWP` を消していなければ同様に復元できます。
 - 電源断で内容が消える揮発性 EMM の場合、電源を切った後は復元できません。
 
@@ -185,6 +189,7 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 | `GRAPH.LIB` | グラフィックライブラリ V2.1（線・円・塗りつぶし・3D など） | なし |
 | `GRAPHF.LIB` | `GRAPH.LIB` に `FLOAT` とカラー拡張を追加したもの | なし |
 
+- **`TILESPR.LIB` を使うときは、`TILELIB.LIB`・`SPRLIB.LIB` を一緒に `#INCLUDE` しないでください。** `TILESPR.LIB` が中でこの 2 つを読み込むため、2 回読み込まれて `Name already defined` で止まります（エラーは `SPRLIB.LIB Line 41` のように、ライブラリの中の行を指します）。`CONST _FLOAT=1;` で `GRAPH.LIB` を使うときの `SOROBAN.LIB` も同じです（`GRAPH.LIB` が中で読み込むので、`SOROBAN.LIB` は書きません）。
 - **`#INCLUDE` は編集中のファイルと同じフォルダから読み込みます。** IDE フォルダ以外でプログラムを書く場合は、使用する `.LIB` を同じフォルダへコピーしてください。
 - **ビルド済み内蔵（プリビルド）**: `TILELIB`・`SPRLIB`・`CHIPLIB`・`UILIB` は、あらかじめビルド済みの機械語データを `SLANGIDE.DAT` に内蔵しています。`#INCLUDE` した `.LIB` が同梱版と 1 バイトも違わなければ内蔵データを使用します（一致確認のため `.LIB` ファイル自体は読み込みます）。異なるファイル（別バージョンの SLANG の `.LIB` 等）の場合や、内蔵ビルドと異なるオプションを指定した場合（`CHIPLIB.LIB` の前で `CONST _CHIP_VVRAM_OVERRIDE = 1;` により仮想画面サイズを変更した場合）は、自動的にソースからコンパイルします。その場合はコンパイル時間が延び、下のシンボルテーブルも大きく消費するため、**IDE に同梱の `.LIB` をそのまま使用してください。**
 - その他のライブラリは毎回ソースからコンパイルします。`GRAPH`・`GRAPHF`・`SOROBAN` が呼び出す下位ランタイム（MAGIC・SOROBAN）は IDE 側のランタイムに内蔵済みです。
@@ -234,8 +239,17 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 
 ## つまずきやすい所
 
-- **LSX-Dodgers 1.62c でのディレクトリ拡張不具合**: 1.62c ではフォルダ内のファイルが増えて 1 クラスタ分を超えると LSX 側の不具合が発生し、ファイル配置や HDD モードの `SLIDE??.SWP` 作成に失敗することがあります。LSX-Dodgers 1.63 を使うか、配布の VHD / D88 を使用してください（詳細は前述「EMM のない X1 での運用（HDD モード）」）。
-- **ディスクに読めない領域がある場合**: 別フォルダのファイルを削除・作成・リネームする際に LSX がそのフォルダを読み込めないと、ドライブのルートにある同名ファイルを書き換えてしまうことがあります。IDE は後続チェックでエラーを出しますが、ルート側のファイルはすでに変更されています。
+- **PCG の中身は、電源を入れたときは決まっていません**: エミュレーターでは PCG がすべて 0（黒）で始まりますが、実機の X1 では、電源を入れた直後の PCG に何が入っているか決まっていません。PCG の属性（属性 VRAM のビット 5）で表示する文字は、**空白も含めて、すべて `PCGDEF` で定義してください**。定義していない文字は、実機ではゴミとして表示されます。`TILELIB.LIB` の `TILE_INIT()` は画面全体を PCG の属性の `$20` で埋めるので、`$20` の定義も要ります。0 で定義する例（`PCGDEF` は 1 文字ごとに約 1/60 秒かかります）:
+
+  ```
+  ARRAY BYTE BLANK[23];                       // 0 が 24 バイト（WORK は実行開始時に 0 になる）
+  PCGDEF(' ', BLANK);                         // 空白（$20）
+  FOR I = '0' TO '9' [ PCGDEF(I, BLANK); ];   // 数字
+  ```
+
+  サンプルの `STARS_X1.SL`・`TILETEST.SL`・`TILSPR.SL` も、PCG の属性で表示する空白をこのように定義しています。数字などをふつうの文字で表示したい所は、PCG の属性を付けないのも手です（`STARS_X1.SL` は、星の数を表示するいちばん上の行に PCG の属性を付けていません）。
+- **LSX-Dodgers 1.62c でのディレクトリ拡張不具合**: 1.62c ではフォルダ内のファイルが増えて 1 クラスタ分を超えると LSX 側の不具合が発生し、ファイル配置や HDD モードの `SLIDE??.SWP` 作成に失敗することがあります。LSX-Dodgers 1.63 以降を使うか、配布の VHD / D88 を使用してください（詳細は前述「EMM のない X1 での運用（HDD モード）」）。
+- **ディスクに読めない領域がある場合（LSX-Dodgers 1.62c・1.63）**: 別フォルダのファイルを削除・作成・リネームする際に LSX がそのフォルダを読み込めないと、LSX がそのフォルダの代わりにドライブのルートを使うため、ルートにある同名ファイルを書き換えてしまうことがあります。IDE は後続チェックでエラーを出しますが、ルート側のファイルはすでに変更されています。**LSX-Dodgers 1.64 ではルートを代わりに使う動作がなくなり、読めないフォルダの操作はエラーになります**（配布の VHD・D88 は 1.64 です）。
 - **実行後に `SLANGIDE lost; start again.` と表示された場合**: 実行したプログラムが EMM 上の IDE 領域を書き換えました。LSX-Dodgers に戻るため、IDE を再起動してください。
 
 ## X1 版固有のメッセージ一覧
@@ -244,13 +258,13 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 |---|---|
 | `SLANGIDE: the IDE's folder is not there (default \SLANGIDE).` | IDE フォルダが見つからない |
 | `SLANGIDE: SLANGIDE.DAT is not in the IDE's folder.` | `SLANGIDE.DAT` が IDE フォルダにない |
-| `SLANGIDE: the EMM is too small.` | EMM 容量が不足している（512KB 必要） |
+| `SLANGIDE: the EMM is too small (426KB or more needed),` `and the IDE's folder is not on a hard disk (LD-hdd).`（2 行） | EMM が小さく（426KB 未満）、かつ IDE フォルダが HDD 上にない。IDE を HDD 上に置けば HDD モードで動作する（「EMM のない X1 での運用（HDD モード）」） |
 | `SLANGIDE: no EMM, and the IDE's folder is not on a hard disk (LD-hdd).` | EMM がなく、かつ IDE フォルダが HDD 上にない（FD 上にある、LD-hdd 未導入、または常駐ソフトが多く HDD モード用領域を確保できない） |
 | `SLANGIDE: SLIDE??.SWP is in the drive's root (or the IDE's folder could not be read); it was left as it was.` | HDD モード：ドライブのルートに `SLIDE??.SWP` が存在する（IDE のファイルと確認できれば個別名で削除してから再起動） |
 | `SLANGIDE: some of SLIDE00.SWP-SLIDE46.SWP are not in the IDE's folder; the others were left as they were (delete them).` | HDD モード：47 個の一部しか存在しない（初回起動中断後など）。残りを個別名で削除してから再起動 |
 | `SLANGIDE: SLIDE??.SWP in the IDE's folder is not the IDE's (another version?); it was left as it was.` | HDD モード：IDE 形式でない `SLIDE??.SWP` がある（旧バージョンの残りなど）。IDE のファイルと確認できれば 47 個を削除してから再起動 |
 | `SLANGIDE: not enough room on the hard disk (about 450KB).` | HDD モード：スワップファイル作成に必要な空き容量が不足している |
-| `SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.` | LSX-Dodgers のバージョンが異なる（1.62・1.63 以外）か、X1 版 LSX-Dodgers ではない。1.63 または 1.62c で起動する |
+| `SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.` | LSX-Dodgers のバージョンが古い（1.62 より前）か、X1 版 LSX-Dodgers ではないか、内部の作業領域の位置が IDE の想定と異なる。1.62c 以降（配布の VHD・D88 の 1.64 など）で起動する |
 | `SLANGIDE: the files on the hard disk could not be used (another LSX?).` | HDD モード：作成したスワップファイルを IDE の方式で読み込めなかった（対応外バージョンの LSX-Dodgers や 1.62c のディレクトリ拡張不具合など） |
 | `SLANGIDE: disk error.` | HDD モード：スワップファイルの読み書きに失敗した（IDE を終了。未保存テキストは失われる） |
 | `SLANGIDE: not enough room on E: (make room, or FORMAT E:).` | `E:` に `SLANGIDE.SWP` を作成する空き容量がない（`FORMAT E:` は `E:` を消去するため必要なファイルは事前に退避） |
@@ -265,5 +279,5 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 ## ライセンス
 
 - SLANG IDE 本体は MIT ライセンスです（ZIP 内の `LICENSE.txt`）。
-- 同梱している第三者著作物（SLANG ランタイム、ライブラリ、サンプル、MAGIC、Arkos Tracker プレイヤー、LSX-Dodgers 1.63、LD-hdd ブートローダ）の詳細は `THIRD_PARTY_NOTICES.md` にまとめています。ライセンス全文は `LICENSE-SLANG.txt`・`LICENSE-APACHE-2.0.txt`・`LICENSE-GRAPH_LIB.txt`・`LICENSE-LSX-Dodgers.txt`・`LICENSE-LD-hdd.txt`・`SLANGIDE/ARKOS.TXT` を参照してください。
+- 同梱している第三者著作物（SLANG ランタイム、ライブラリ、サンプル、MAGIC、Arkos Tracker プレイヤー、LSX-Dodgers 1.64、LD-hdd ブートローダ）の詳細は `THIRD_PARTY_NOTICES.md` にまとめています。ライセンス全文は `LICENSE-SLANG.txt`・`LICENSE-APACHE-2.0.txt`・`LICENSE-GRAPH_LIB.txt`・`LICENSE-LSX-Dodgers.txt`・`LICENSE-LD-hdd.txt`・`SLANGIDE/ARKOS.TXT` を参照してください。
 - **`ESC W` で生成した COM ファイルを再配布する場合は、`LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` を同梱してください。** `GRAPH.LIB`・`GRAPHF.LIB` を `#INCLUDE` した COM ファイルにはそのコードが含まれるため、`LICENSE-GRAPH_LIB.txt` も同梱してください。詳細は `THIRD_PARTY_NOTICES.md` を参照してください。

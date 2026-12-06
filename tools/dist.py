@@ -2,7 +2,7 @@
 """Make the release package SLANGIDE-<version>.zip. Standard library only.
 
 Usage: python3 tools/dist.py [--output DIR] [--runtime DIR] [--assembler PATH] [--allow-dirty]
-       python3 tools/dist.py --host x1 --ldsys ldsys_163.zip --ldhdd ldhdd.py [--include DIR] ...
+       python3 tools/dist.py --host x1 --ldsys ldsys_164.zip --ldhdd ldhdd.py [--include DIR] ...
 
 1. The working tree must have no uncommitted changes to tracked files
    (--allow-dirty lets it through and names the package ...-dirty).
@@ -207,9 +207,10 @@ def check_notices(root, listing, files, docs):
 
 # ---- the X1 package (docs/x1.md, "配布") ----
 
-# ldsys.d88 of LSX-Dodgers 1.63 for the X1 (in ldsys_163.zip of tablacus/LSX-Dodgers' release;
-# 1.62c's was dsys_162c.zip, e748ab15...9c47). The IDE starts on 1.62c and 1.63
-LDSYS_SHA256 = "64289b40b665529c52f93c7a483c262751ecf69245b4ee52212041682b7041c9"
+# ldsys.d88 of LSX-Dodgers 1.64 for the X1 (in ldsys_164.zip of tablacus/LSX-Dodgers' release;
+# 1.63's was ldsys_163.zip, 64289b40...41c9; 1.62c's dsys_162c.zip, e748ab15...9c47). The IDE
+# starts on 1.62c and later
+LDSYS_SHA256 = "2053e814ca4a8e8272673900289eb09c58344b6b5bf209a44df32b353a35cd4c"
 # LSX-Dodgers' files SLANGIDE.D88 keeps (the rest of the system disk's root goes, for room):
 # LSX itself, HDD.COM (a hard disk or the VHD as H:), MODE.COM (the screen's width), SC.COM,
 # EMM.COM (EMM 5), FORMAT.COM (FORMAT E:), FAKEFREE.COM (a large hard disk): manual-x1
@@ -230,7 +231,7 @@ VHD_SIZE = "32M"
 
 
 def ldsys(path):
-    """The bytes of ldsys.d88, given as itself or as ldsys_163.zip; its
+    """The bytes of ldsys.d88, given as itself or as ldsys_164.zip; its
     SHA-256 must be LDSYS_SHA256."""
     try:
         if zipfile.is_zipfile(path):
@@ -241,7 +242,7 @@ def ldsys(path):
     except (OSError, KeyError) as error:
         raise DistError(f"--ldsys {path}: {error}") from None
     if sha256(data) != LDSYS_SHA256:
-        raise DistError(f"--ldsys {path}: not LSX-Dodgers 1.63's ldsys.d88 (its SHA-256)")
+        raise DistError(f"--ldsys {path}: not LSX-Dodgers 1.64's ldsys.d88 (its SHA-256)")
     return data
 
 
@@ -325,8 +326,8 @@ def grow_folder(image, name, clusters):
     where WRDF counts BC); when it can, it writes the new entry in the last
     of them, where it does not read, and when the room runs out it stops with
     the clusters linked so far left (FAT16 and FAT12 alike). So the folder is
-    made long enough that LSX need not (docs/x1.md, "配布"). 1.63 links one
-    (BC = 1); the room is kept (no harm on 1.63; it helps if the image's LSX
+    made long enough that LSX need not (docs/x1.md, "配布"). 1.63 and 1.64 link
+    one (BC = 1); the room is kept (no harm on them; it helps if the image's LSX
     is made 1.62c). It is the image's folder's only: copied files do not take it."""
     data = bytearray(image)
     if data[510:512] != b"\x55\xAA":
@@ -465,7 +466,7 @@ def main(argv=None):
     parser.add_argument("--host", choices=("zxn", "x1"), default="zxn",
                         help="zxn: SLANGIDE-<version>.zip; x1: SLANGIDE-X1-<version>.zip")
     parser.add_argument("--include", type=Path, help="x1: SLANG's include/ (as tools/build.py)")
-    parser.add_argument("--ldsys", type=Path, help="x1: ldsys_163.zip or its ldsys.d88 (LSX-Dodgers 1.63)")
+    parser.add_argument("--ldsys", type=Path, help="x1: ldsys_164.zip or its ldsys.d88 (LSX-Dodgers 1.64)")
     parser.add_argument("--ldhdd", type=Path, help="x1: LD-hdd's ldhdd.py (makes the VHD)")
     args = parser.parse_args(argv)
     output = Path(args.output).resolve()
@@ -474,7 +475,7 @@ def main(argv=None):
         suffix = ""
         if args.host == "x1":
             if not args.ldsys or not args.ldhdd or not args.ldhdd.is_file():
-                raise DistError("--host x1 needs --ldsys (ldsys_163.zip) and --ldhdd (ldhdd.py)")
+                raise DistError("--host x1 needs --ldsys (ldsys_164.zip) and --ldhdd (ldhdd.py)")
             system = ldsys(args.ldsys)
         if dirty(ROOT):
             if not args.allow_dirty:

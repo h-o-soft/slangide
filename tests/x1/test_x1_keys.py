@@ -278,27 +278,34 @@ class Turbo(Run):
 
 # The first INKEY(0) gets the key (LSX's 06H, once a press); the next 100
 # count the times it is still there while held (the runtime reads LSX's
-# EE92H when 06H has nothing).
+# _KEYD, its work area's +92H, when 06H has nothing).
 HELD = crlf('VAR N, I;\nMAIN()\nBEGIN\n  WHILE INKEY(0) == 0 [ ];\n  N = 0;\n'
             '  FOR I = 1 TO 100 [ IF INKEY(0) == 120 THEN N = N + 1; ];\n  PRINT("HELD ", N, /);\nEND;\n')
-LSX_162C, LSX_163, LSX_OTHER = 0x0162, 0x0163, 0x0161      # (6FH's DE; BC 011DH, HL 0)
+# 6FH's answer (BC, DE): LSX-Dodgers for the X1 (BC 011DH) by version (DE);
+# the IDE starts on 1.62c and later, a COM on any
+LSX_161A, LSX_162C, LSX_163, LSX_164, LSX_LATER = ((0x011D, v) for v in (0x0161, 0x0162, 0x0163, 0x0164, 0x0170))
+IDE_LSX = (LSX_162C, LSX_163, LSX_164, LSX_LATER)
+COM_LSX = (LSX_161A,) + IDE_LSX
+NOT_LSX = ((0x0222, 0x0000), (0x0000, 0x0000))    # (an MSX-DOS2's B 2 and up; a CP/M's C not 1DH)
 
 
 class Held(X1Run):
-    """A key held down: INKEY(0) gives it again and again, on LSX-Dodgers 1.62c
-    and 1.63 alike (the runtime's sGETKY: its first call reads LSX's version
-    and keeps the EE92H read for these two). The model answers 6FH as 1.62c
-    unless told; each version here, so a branch for one is not left untried.
-    Another version (the IDE refuses to start on it; a COM does not ask):
-    only the press."""
+    """A key held down: INKEY(0) gives it again and again on every
+    LSX-Dodgers, whatever its version (the runtime's sGETKY: its first call
+    asks 6FH whether this is LSX-Dodgers, not which version, and keeps the
+    read of LSX's _KEYD at LSXWORK+92H). The model answers 6FH as 1.62c
+    unless told; each version here, so a version is not left untried (on
+    1.64 a key held once came only once: the read was kept for the versions
+    the runtime knew). Not LSX-Dodgers: only the press. LSXWORK is the page
+    of (0001H) for a COM (LSX's work area elsewhere: 1.61a's F400H), EE00H
+    in the IDE (lib/x1_ide.asm: (0001H) is its gate)."""
 
-    def held_ide(self, version, started=None):
+    def held_ide(self, lsx, started=LSX_164):
         """EXTEND R on HELD, "x" held from the start of the program: the IDE
-        started on LSX's 6FH answering DE = started (else version), the
-        program on version -> N."""
+        started on LSX's 6FH answering started, the program on lsx -> N."""
         (self.home / "SOURCE.SL").write_bytes(HELD)
         X1Machine.start(self)
-        self.m.x1_lsx_version(0x011D, started or version, 0)
+        self.m.x1_lsx_version(*started, 0)
         self.wait_editor()
         self.load("SOURCE.SL")
         self.wait_editor()
@@ -307,7 +314,7 @@ class Held(X1Run):
         self.m.x1_break_at(0x0100)
         self.assertEqual(self.m.x1_run(COMPILE_STEPS), 3)
         self.m.x1_break_at(65536)
-        self.m.x1_lsx_version(0x011D, version, 0)
+        self.m.x1_lsx_version(*lsx, 0)
         self.m.x1_key(DOWN, ord("x"))
         for _ in range(100):                                    # (the IDE, back, waits for the key
             if any("HELD " in r for r in self.vram()):          #  to be let go)
@@ -318,12 +325,14 @@ class Held(X1Run):
         self.assertEqual(self.back(), "Run ended: END")
         return self.held_count(screen)
 
-    def held_com(self, com, version):
-        """The COM from LSX (6FH: DE = version), "x" held from the start -> N."""
+    def held_com(self, com, lsx, page=0xEE):
+        """The COM from LSX (6FH: lsx; its work area on page), "x" held from
+        the start -> N."""
         self.m.x1_init(TPA_TOP, 1)
         self.m.x1_vram_fill(0x20, 0x07)
         self.m.x1_disk(str(self.disk).encode())
-        self.m.x1_lsx_version(0x011D, version, 0)
+        self.m.x1_lsx_version(*lsx, 0)
+        self.m.x1_lsx_page(page)
         self.m.x1_load(0x0100, com, len(com))
         self.m.x1_cmdline(b"")
         self.m.x1_key(DOWN, ord("x"))
@@ -336,19 +345,29 @@ class Held(X1Run):
         return int(rows[0].split("HELD ")[1].split()[0])
 
     def test_in_the_ide(self):
-        for version in (LSX_162C, LSX_163):
-            with self.subTest(version=hex(version)):
-                self.assertEqual(self.held_ide(version), 100)
-        with self.subTest(version=hex(LSX_OTHER)):                # (the IDE started on 1.63)
-            self.assertEqual(self.held_ide(LSX_OTHER, started=LSX_163), 0)
+        for lsx in IDE_LSX:
+            with self.subTest(version=hex(lsx[1])):
+                self.assertEqual(self.held_ide(lsx), 100)
+        with self.subTest(lsx="not"):                           # (the IDE started on 1.64)
+            self.assertEqual(self.held_ide(NOT_LSX[0]), 0)
 
     def test_the_com_written_and_slangcs(self):
         self.assertIn("Wrote SOURCE.COM", self.compile(HELD, "W"))
         coms = {"ours": (self.home / "SOURCE.COM").read_bytes(), "slangc": slangc_com(HELD)}
         for name, com in coms.items():
-            for version, count in ((LSX_162C, 100), (LSX_163, 100), (LSX_OTHER, 0)):
-                with self.subTest(com=name, version=hex(version)):
-                    self.assertEqual(self.held_com(com, version), count)
+            for lsx, count in [(lsx, 100) for lsx in COM_LSX] + [(lsx, 0) for lsx in NOT_LSX]:
+                with self.subTest(com=name, lsx=f"{lsx[0]:04X} {lsx[1]:04X}"):
+                    self.assertEqual(self.held_com(com, lsx), count)
+
+    def test_the_com_with_lsxs_work_elsewhere(self):
+        # 1.61a's work area at F400H: the COM's read is there (the page EEH
+        # is 0 in the model then: a read of EE92H would count none)
+        self.assertIn("Wrote SOURCE.COM", self.compile(HELD, "W"))
+        coms = {"ours": (self.home / "SOURCE.COM").read_bytes(), "slangc": slangc_com(HELD)}
+        for name, com in coms.items():
+            with self.subTest(com=name):
+                self.assertEqual(self.held_com(com, LSX_161A, page=0xF4), 100)
+                self.assertEqual(self.m.x1_lsx_work(), 0xF400)
 
 
 if __name__ == "__main__":

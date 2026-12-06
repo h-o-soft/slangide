@@ -53,9 +53,10 @@ class CompilerMachine(Machine):
         self.assertEqual(self.run_to(self.k("K_KEY_GOT")), 3)
         self.m.nx_keys(8, 0)
 
-    def compile_run(self, source, keys=()):
+    def compile_run(self, source, keys=(), on_launch=None):
         """Compile SOURCE.SL in the IDE and run it, KEYS ((row, bit) pairs)
-        held from its start. Returns a Run."""
+        held from its start; on_launch(map) as the program is about to start
+        (the compiler, which runs at the same addresses, done). Returns a Run."""
         (self.root / "SOURCE.SL").write_bytes(source.encode("latin-1"))
         self.boot()
         self.press("L")
@@ -75,6 +76,8 @@ class CompilerMachine(Machine):
             self.assertEqual(self.run_to(self.lay["RT_LAUNCH"], STEPS), 3)
             for row, bit in keys:
                 self.m.nx_key_add(row, 0xFF ^ (1 << bit))
+            if on_launch:
+                on_launch(parse_map(map_text))
             prt = parse_map(map_text).get("P", {}).get("PRT")
             self.m.nx_watch(prt[0] if prt else 65536)
             self.assertEqual(self.run_to(self.lay["RT_RETURN"], STEPS), 3, "the program did not return")

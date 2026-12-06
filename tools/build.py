@@ -455,35 +455,54 @@ def x1_dat_libraries(dat):
 # file number opened again after FREAD searched the drive's root folder.
 X1_FOPEN_CLEARS = ["LD HL,(LSXFCB)", "LD BC,12", "ADD HL,BC", "LD (HL),0", "INC HL", "INC HL",
                    "LD (HL),0", "INC HL", "LD (HL),0"]
-# Its INKEY(0) (sGETKY's first call, GETKY_DOINIT) keeps the read of the key
-# held (LSX's EE92H) on LSX-Dodgers 1.63 (6FH: DE = 0163H) as on 1.62c, first
-# in SLANG-compiler d0dd95c: before it, a key held came once on 1.63.
-X1_GETKY_163 = ["LD A,E", "AND $FE", "CP $62"]
+# It reads LSX-Dodgers' work area (the key held, the cursor, WIDTH's CRTC
+# table, the CTC) from LSXWORK, which its SLANGINIT takes once from the warm
+# boot address at 0001H, and INKEY(0)'s first call (GETKY_DOINIT) keeps the
+# read of the key held (LSXWORK+92H) on any LSX-Dodgers, whatever its
+# version: first in SLANG-compiler 7ca81a4. Before it, the read was kept for
+# the versions it knew (1.62c and 1.63) and a key held came once on 1.64.
+# The IDE's SLANGINIT puts LSXWORK itself (0001H is its gate while a program
+# runs: lib/x1_ide.asm), so no other piece the IDE takes may read 0001H.
+X1_GETKY_ANY = ["LD A,(LSXWORK+1)", "LD (GETKY_PATCH+2),A"]
+X1_READS_0001 = re.compile(r"LD (?:A|BC|DE|HL|IX|IY|SP),\((?:\$0*1|0*1H)\)")
 
 
 def check_x1_runtime(runtime):
     """FOPEN and GETKY_DOINIT as the X1 pack takes them (libpack.load_library:
     the env's files and overrides, #IF taken, macros expanded; NAME__ORIG when
-    the IDE's replaces it): their instructions, spaces collapsed, hold the fixes."""
+    the IDE's replaces it): their instructions, spaces collapsed, hold the fixes.
+    And no piece a program run in the IDE takes (not an original the IDE
+    replaces, not the IDE's own) reads 0001H."""
     import libpack  # libpack imports this module
     runtime = Path(runtime)
     fragments = libpack.load_library(runtime, libpack.ENV_FILES["x1"], libpack.ENV_OVERRIDES["x1"],
                                      libpack.env_values(runtime, "x1"), keep_originals=True)
     by_name = {f.name.upper(): f for f in fragments}
 
+    def normal(line):
+        line = " ".join(line.split(";")[0].upper().split())
+        return re.sub(r" ?, ?", ",", re.sub(r"\( | \)", lambda m: m.group(0).strip(), line))
+
     def holds(name, run):
         fragment = by_name.get(name + "__ORIG") or by_name.get(name)
-        lines = [re.sub(r" ?, ?", ",", " ".join(line.split(";")[0].upper().split()))
-                 for line in (fragment.code if fragment else [])]
+        lines = [normal(line) for line in (fragment.code if fragment else [])]
         lines = [line for line in lines if line]
         return any(lines[i:i + len(run)] == run for i in range(len(lines)))
 
     if not holds("FOPEN", X1_FOPEN_CLEARS):
         raise ValueError(f"{runtime / 'liblsx_file.asm'}: FOPEN leaves FCB+14-15: the runtime is older"
                          " than SLANG-compiler 768821d (docs/development.md)")
-    if not holds("GETKY_DOINIT", X1_GETKY_163):
-        raise ValueError(f"{runtime / 'liblsx_base.asm'}: INKEY(0) reads a key held on LSX-Dodgers 1.62c only:"
-                         " the runtime is older than SLANG-compiler d0dd95c (docs/development.md)")
+    if not holds("GETKY_DOINIT", X1_GETKY_ANY):
+        raise ValueError(f"{runtime / 'liblsx_base.asm'}: INKEY(0) does not read a key held through LSXWORK on"
+                         " every LSX-Dodgers: the runtime is older than SLANG-compiler 7ca81a4 (docs/development.md)")
+    check_getreg(runtime)
+    for fragment in fragments:
+        if fragment.name.upper().endswith("__ORIG") or fragment.file == libpack.ENV_OVERRIDES["x1"].name:
+            continue
+        for line in fragment.code:
+            if X1_READS_0001.fullmatch(normal(line)):
+                raise ValueError(f"{runtime / fragment.file}: {fragment.name} reads 0001H, which is the IDE's"
+                                 " gate while a program runs (lib/x1_ide.asm)")
 
 
 def build_x1(assembler, output, runtime=None, include=None):
@@ -599,19 +618,41 @@ def nex_header():
     return bytes(header)
 
 
-# Fragments the bundled samples and the manual need (INPUT.SL, SPR16.SL), first in
-# SLANG-compiler da649ac (docs/development.md): an older runtime stops the build.
-ZXN_RUNTIME_NEEDS = {"libzxn_print.asm": "CLS", "libzxn_base.asm": "SPR_UPDATE",
-                     "libzxn_input.asm": "ZXN_GETLINE"}
+# Fragments the bundled samples and the manual need, with the SLANG-compiler commit
+# each is first in (docs/development.md): an older runtime stops the build.
+# INPUT.SL and SPR16.SL: CLS, SPR_UPDATE, line input (da649ac); DMA.SL: DMA_COPY (07d3d78);
+# L2DRAW.SL: the Layer 2 drawing functions (52528d1); PAGELOAD.SL: FREADPAGE (350a159);
+# PCM.SL: the PCM functions (39dd8c9). INKEY(1)'s key repeat (one press gives one key; the
+# manual describes the repeat), which counts the frames with ZXN_FRAMETICK (6505f0f).
+ZXN_RUNTIME_NEEDS = (("libzxn_print.asm", "CLS", "da649ac"), ("libzxn_base.asm", "SPR_UPDATE", "da649ac"),
+                     ("libzxn_input.asm", "ZXN_GETLINE", "da649ac"), ("libzxn_base.asm", "DMA_COPY", "07d3d78"),
+                     ("libzxn_base.asm", "L2_LINE", "52528d1"), ("libzxn_file.asm", "FREADPAGE", "350a159"),
+                     ("libzxn_base.asm", "PCM_UPDATE", "39dd8c9"), ("libzxn_input.asm", "ZXN_FRAMETICK", "6505f0f"))
+
+# The compiler places _AF as 3 bytes, F, A and 0 (src/common/compiler/SYM.ASM),
+# so ^A is A alone. GETREG puts the 0 back (a value over 255 written to ^A
+# leaves its high byte there): first in SLANG-compiler 8b4ddaf, on every host.
+GETREG_CLEARS = "LD (_AF+2),HL"
+
+
+def check_getreg(runtime):
+    path = Path(runtime) / "core.asm"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    m = re.search(r"^; @name GETREG\s*$(.*?)(?=^; @name |\Z)", text, re.M | re.S)
+    lines = ["".join(line.split(";")[0].upper().split()) for line in (m.group(1) if m else "").splitlines()]
+    if GETREG_CLEARS.replace(" ", "") not in lines:
+        raise ValueError(f"{path}: GETREG leaves the high byte of ^A: the runtime is older than"
+                         " SLANG-compiler 8b4ddaf (docs/development.md)")
 
 
 def check_zxn_runtime(runtime):
-    for file, name in ZXN_RUNTIME_NEEDS.items():
+    for file, name, commit in ZXN_RUNTIME_NEEDS:
         path = Path(runtime) / file
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         if not re.search(rf"^; @name {name}\s*$", text, re.M):
-            raise ValueError(f"{path}: no {name}: the runtime is older than SLANG-compiler da649ac"
+            raise ValueError(f"{path}: no {name}: the runtime is older than SLANG-compiler {commit}"
                              " (docs/development.md)")
+    check_getreg(runtime)
 
 
 def build(assembler, output, runtime=None):

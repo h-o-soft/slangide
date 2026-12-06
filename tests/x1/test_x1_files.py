@@ -938,5 +938,40 @@ class Folders(FileCalls):
         self.m.x1_bdos_root_fallback(0x16, 1, 0)
         self.assertEqual((self.disk / "A" / "WORK" / "A.TXT").read_bytes(), b"work's")
 
+
+# LSX-Dodgers 1.64's folder calls (the model's, by 6FH's DE: docs/x1.md): the
+# same tests; what 1.64 does otherwise is said where it differs.
+class Home164(Home):
+    lsx_version = 0x0164
+
+    @unittest.skip("1.62c and 1.63: 1.64 moves (test_root_5ah_right_after_start_moves)")
+    def test_root_5ah_right_after_start_does_not_move(self):
+        pass
+
+    def test_root_5ah_right_after_start_moves(self):
+        # 1.64 goes to the root by "\" right after a COM starts (the IDE does
+        # not count on it: K_TOROOT climbs by ".." on every version)
+        self.start()
+        self.m.x1_set_cwd(0, b"SLANGIDE")
+        self.m.x1_load(0xC100, b"\\\0", 2)
+        self.assertEqual(self.call("K_BDOSCALL", bc=0x5A, de=0xC100)[0], 0)
+        self.assertEqual(self.m.x1_cwd(0), b"")
+
+    def test_5ah_to_a_folder_not_there_fails(self):
+        self.start()
+        self.m.x1_set_cwd(0, b"SLANGIDE")
+        self.m.x1_load(0xC100, b"NOSUCH\0", 7)
+        self.assertEqual(self.call("K_BDOSCALL", bc=0x5A, de=0xC100)[0], 0xFF)
+        self.assertEqual(self.m.x1_cwd(0), b"SLANGIDE")
+
+
+class Files164(Files):
+    lsx_version = 0x0164
+
+
+class Folders164(Folders):
+    lsx_version = 0x0164
+
+
 if __name__ == "__main__":
     unittest.main()

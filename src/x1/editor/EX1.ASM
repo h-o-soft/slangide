@@ -375,7 +375,7 @@ X_BKSTART_KEY:                  ; Y or N only (another key: asked on)
  LD (E_NAME),A                  ;  may not be the one it was from, and ESC S
  LD A,2                         ;  would write over a file of that name
  LD (BK_REC+BK_STATE),A         ;  there (E_FIRST gave it
- CALL X_BKPUT                   ;  SOURCE.SL): said, EXTEND A saves it
+ CALL X_BKPUT                   ;  SOURCE.SL): said, ESC A saves it
  LD HL,X_BKMSG_DIR1
  LD DE,BK_BUF
  CALL X_BKCAT
@@ -631,7 +631,7 @@ X_BKMSG_NOTDONE: DB "; the backup record not updated",0
 X_BKMSG_UNSURE:  DB "; the text may have been changed",0
 X_BKMSG_ASK1:    DB "The IDE stopped while a program ran.",13,13,"Get its text back (",0
 X_BKMSG_ASK2:    DB ")? (Y/N)",0
-X_BKMSG_DIR1:    DB "The text is back: save it with EXTEND A (",0
+X_BKMSG_DIR1:    DB "The text is back: save it with ESC A (",0
 X_BKMSG_DIR2:    DB " in ",0
 X_BKMSG_DIR3:    DB ").",0                  ; (the command first: a long folder is cut)
 X_BKMSG_NONAME:  DB "no name",0

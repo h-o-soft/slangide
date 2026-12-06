@@ -106,7 +106,7 @@ class InTheEmm(Backup):
         self.assertEqual((back["line"], back["col"], back["len"]), (status["line"], status["col"], status["len"]))
         self.assertTrue(back["dirty"])
         self.assertEqual(self.screen()[23].rstrip(),
-                         "The text is back: save it with EXTEND A (SOURCE.SL in %s)." % self.folder().decode())
+                         "The text is back: save it with ESC A (SOURCE.SL in %s)." % self.folder().decode())
         self.assertEqual(self.m.x1_peek(self.esym["E_NAME"]), 0)     # (ESC S asks)
         self.assertEqual(self.text_shown()[:2], ["MAIN()", "BEGIN"])
         self.assertEqual(self.emm_record()[4], 2)            # done: not asked again
@@ -249,7 +249,7 @@ class InTheEmm(Backup):
         self.answer_key("Y")
         self.assertEqual(self.status()["len"], len(text))
         self.assertEqual(self.screen()[23].rstrip(),
-                         "The text is back: save it with EXTEND A (no name in A:/ELSEWHERE).")
+                         "The text is back: save it with ESC A (no name in A:/ELSEWHERE).")
         self.assertEqual(self.emm_record()[4], 2)
 
     def test_its_new_lines_form(self):

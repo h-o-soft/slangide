@@ -513,10 +513,11 @@ class Machine(X1Run):
         self.assertEqual(self.back(), "Run ended: END")
 
     def test_width_through_the_runtime(self):
-        # the program's WIDTH(40) (lib/x1_ide.asm's WIDTH: LSX's CRTCD and
-        # _HEIGHT at EEB0H, EE97H, not from 0001H, which is the gate's): the
-        # CRTC and LSX's table in 40 columns, back as usual (the gate not
-        # written over) with the IDE in 80 columns
+        # the program's WIDTH(40) (the runtime's: LSX's CRTCD and _HEIGHT at
+        # LSXWORK+B0H, +97H, LSXWORK EE00H from lib/x1_ide.asm's SLANGINIT,
+        # not from 0001H, which is the gate's): the CRTC and LSX's table in
+        # 40 columns, back as usual (the gate not written over) with the IDE
+        # in 80 columns
         self.start(crlf("MAIN()\nBEGIN\n  WIDTH(40);\n  PRINT(\"W40\");\nEND;\n"))
         self.cmd("R")
         self.m.x1_break_at(0x0100)
@@ -1177,6 +1178,75 @@ class MusicSample(X1Run):
         self.assertEqual(self.m.x1_run(RUN_STEPS), 1, f"not back in LSX (PC {self.m.x1_reg(0):04X})")
         self.m.x1_key(NONE, 0)
         self.quiet()                                                      # (MUSIC.SL's own end)
+
+
+class MapTests:
+    """ESC M right after a start: "No map yet" (KSTART.ASM KS_NOMAP). The
+    storage keeps its pages from start to start and the start's D_LOAD
+    clears only SLANGIDE.DAT's: the last session's map was shown (or, under
+    a new E:SLANGIDE.SWP, the EMM's old bytes as a map), 0.2.0 too. A
+    compile's map stays within the start, a run and back included."""
+    NOMAP = "No map yet: compile first (ESC C)."
+    SOURCE = crlf('MAIN()\nBEGIN\n  PRINT("M", /);\nEND;\n')
+
+    def map_shown(self):
+        """ESC M -> (its first row, the message row); BREAK back."""
+        self.cmd("M")
+        self.wait_editor()
+        rows = self.screen()
+        self.ed_keys("BREAK")
+        self.wait_editor()
+        return rows[0].rstrip(), rows[23].rstrip()
+
+    def compiled_then_quit(self):
+        self.start(self.SOURCE)
+        self.assertEqual(self.map_shown()[1], self.NOMAP)
+        self.cmd("C")
+        self.wait_editor(COMPILE_STEPS)
+        self.assertEqual(self.map_shown()[0], "SLANG map")
+        self.cmd("Q")
+        self.run_to_lsx(COMPILE_STEPS)
+
+    def test_no_map_on_a_second_start(self):
+        self.compiled_then_quit()
+        self.start(self.SOURCE)
+        self.assertEqual(self.map_shown()[1], self.NOMAP)
+        self.cmd("C")
+        self.wait_editor(COMPILE_STEPS)
+        self.assertEqual(self.map_shown()[0], "SLANG map")
+
+    def test_the_map_within_a_start(self):
+        self.start(self.SOURCE)
+        self.cmd("C")
+        self.wait_editor(COMPILE_STEPS)
+        first, message = self.map_shown()
+        self.assertEqual(first, "SLANG map")
+        self.assertTrue(message.startswith("Map. 1 as written"), message)
+        self.cmd("R")
+        self.to_gate()
+        self.assertEqual(self.back(), "Run ended: END")
+        self.assertEqual(self.map_shown()[0], "SLANG map")
+
+
+class MapAtStart(MapTests, X1Run):
+    """The EMM as it is (E: not formatted)."""
+
+    def test_old_bytes_under_a_new_swap_file(self):
+        # used as it is and a map there, then FORMAT E: (the bytes stay): the
+        # new E:SLANGIDE.SWP's map page holds the EMM's old bytes
+        self.compiled_then_quit()
+        self.m.x1_edisk(1, 0x200)
+        self.start()
+        self.assertIsNotNone(self.efile("SLANGIDE.SWP"))
+        self.assertEqual(self.map_shown()[1], self.NOMAP)
+
+
+class SwpMapAtStart(MapTests, X1Run):
+    """E:SLANGIDE.SWP (E: formatted)."""
+
+    def setUp(self):
+        super().setUp()
+        self.emm(EMM_512K, edisk=True)
 
 
 if __name__ == "__main__":

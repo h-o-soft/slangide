@@ -110,10 +110,12 @@ class X1Machine(unittest.TestCase):
         return r(2) >> 8, r(2) & 1, r(3), r(4), r(5)
 
     tpa_top = TPA_TOP           # (a class's own: the hard disk's tests, LSX with LD-hdd)
+    lsx_version = 0x0162        # 6FH's DE: 0164H (or later) the model's LSX-Dodgers 1.64 folder calls
     disk_size = (1000, 800)     # 1BH's clusters and free ones on A:-D: (1MB: an FD's)
 
     def start(self, tpa_top=None, iff=1, cmdline=""):
         self.m.x1_init(tpa_top or self.tpa_top, iff)
+        self.m.x1_lsx_version(0x011D, self.lsx_version, 0)
         self.m.x1_disk_size(*self.disk_size)
         self.m.x1_disk(str(self.disk).encode())
         com = setup()["com"]

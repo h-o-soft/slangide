@@ -168,6 +168,17 @@ class X1Only(X1Editor):
         self.ed_keys("X")                                        # (not a command: back)
         self.wait_editor()
 
+    def test_messages_say_esc(self):
+        """ESC is the X1's command key in its messages too: neither of the
+        IDE's files says EXTEND (the editor's messages of src/common/editor
+        take the key's name from host/ehost_cmdkey.inc); one of them on the
+        screen."""
+        for name in ("SLANGIDE.COM", "SLANGIDE.DAT"):
+            self.assertNotIn(b"EXTEND", (BUILD / name).read_bytes(), name)
+        self.start()
+        self.cmd("M")
+        self.assertEqual(self.message().rstrip(), "No map yet: compile first (ESC C).")
+
     def test_starts_types_and_quits(self):
         self.start()
         self.ed_type("10 PRINT 1\nAB")
@@ -524,6 +535,64 @@ class X1Filer(X1Editor):
         self.assertEqual((self.work / "MOVED.TXT").read_bytes(), b"only")
         self.assertFalse((self.work / "ONLY.TXT").exists())
         self.assertEqual(self.m.x1_bdos_count(0x16), made)
+
+
+    # A name the IDE's folder has too, in another folder. LSX's 17H looks for
+    # the new name in the folder FCB+30-31 names (its NAME: FCB+16 as an FCB),
+    # 0 being LSX's current folder, which is the IDE's: the kernel puts the
+    # folder there as at FCB+0EH, or the rename is refused as "there" (a copy
+    # not put in place, a save left in ~SLB0.TMP and ~SLC0.TMP)
+
+    def home_file(self, name, data=b"LINE\r\n"):
+        """name in the IDE's folder, the filer there with it chosen."""
+        (self.home / name).write_bytes(data)
+        self.filer_at("A:/SLANGIDE")
+        rows = self.screen()
+        at = [i for i, row in enumerate(rows) if row.startswith(name)]
+        self.assertEqual(len(at), 1, rows)
+        for _ in range(at[0]):
+            self.ed_keys("DOWN")
+
+    def test_copy_to_the_root_a_name_home_has(self):
+        self.home_file("LINE.SL")
+        self.ed_keys("C")
+        self.answer("/")
+        self.wait_editor()
+        self.assertIn("Done.", self.message())
+        self.assertEqual((self.disk / "A" / "LINE.SL").read_bytes(), b"LINE\r\n")
+        self.assertEqual((self.home / "LINE.SL").read_bytes(), b"LINE\r\n")
+        self.assertEqual(sorted(p.name for p in (self.disk / "A").iterdir() if p.name.startswith("~")), [])
+
+    def test_copy_to_a_folder_a_name_home_has(self):
+        self.home_file("LINE.SL")
+        self.ed_keys("C")
+        self.answer("A:/WORK")
+        self.wait_editor()
+        self.assertIn("Done.", self.message())
+        self.assertEqual((self.work / "LINE.SL").read_bytes(), b"LINE\r\n")
+        self.assertEqual(sorted(p.name for p in self.work.iterdir()), ["LINE.SL", "PROG.SL"])
+
+    def test_save_in_the_root_a_name_home_has(self):
+        (self.disk / "A" / "PROG.SL").write_bytes(b"ROOT'S\r\n")
+        self.filer_at("A:/PROG.SL")
+        self.assertIn("Loaded", self.message())
+        self.ed_type("X")
+        self.cmd("S")
+        self.wait_editor()
+        self.assertNotIn("failed", self.message())
+        self.assertEqual((self.disk / "A" / "PROG.SL").read_bytes(), b"XROOT'S\r\n")
+        self.assertEqual((self.home / "PROG.SL").read_bytes(), b"HOME'S\r\n")
+        self.assertEqual(sorted(p.name for p in (self.disk / "A").iterdir() if p.name.startswith("~")), [])
+
+    def test_rename_there_to_a_name_home_has(self):
+        (self.home / "NEW.TXT").write_bytes(b"home")
+        self.one_file()
+        self.ed_keys("R")
+        self.answer("NEW.TXT")
+        self.wait_editor()
+        self.assertEqual((self.work / "NEW.TXT").read_bytes(), b"only")
+        self.assertFalse((self.work / "ONLY.TXT").exists())
+        self.assertEqual((self.home / "NEW.TXT").read_bytes(), b"home")
 
 
 class X1Redraw(X1Editor):
@@ -1134,6 +1203,16 @@ class X1Redraw(X1Editor):
         mirror = self.lay["SCR_MIRROR"]
         self.assertEqual(bytes(self.m.x1_peek(mirror + i) for i in range(3840)),
                          bytes(self.m.x1_peek(self.lay["SCR_SHADOW"] + i) for i in range(3840)))
+
+
+# LSX-Dodgers 1.64's folder calls (the model's: docs/x1.md): the same tests
+class X1Only164(X1Only):
+    lsx_version = 0x0164
+
+
+class X1Filer164(X1Filer):
+    lsx_version = 0x0164
+
 
 if __name__ == "__main__":
     unittest.main()

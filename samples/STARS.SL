@@ -18,7 +18,7 @@ BEGIN
   WHILE KEY != ' '
   {
     KEY = INKEY(0);             // currently pressed key (0 = none)
-    IF KEY >= 'a' THEN KEY = KEY - 32;   // convert to uppercase
+    IF KEY >= 'a' && KEY <= 'z' THEN KEY = KEY - 32;   // a-z to uppercase
     IF KEY == 'A' && CNT > 1 THEN {
       CNT--;                     // erase the removed star
       LOCATE(HIGH STARS[CNT*4], HIGH STARS[CNT*4+1]);

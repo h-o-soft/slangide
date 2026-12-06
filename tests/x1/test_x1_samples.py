@@ -6,6 +6,10 @@ with the comments in English. The X1 IDE shows one-byte characters only.
 - The code is the original's, byte for byte: with the comments taken away
   (code_only) each file hashes to what the original did (no SLANG checkout
   or slangc needed). The original's own hash is in the README.
+- Except for the code in CHANGED, each run of lines there once: STARS_X1,
+  TILETEST and TILSPR define the characters they show with the PCG attribute,
+  the blank too (a real X1's PCG is undefined at power-on: manual-x1,
+  samples-x1/README.md), and STARS_X1 keeps row 0 for its count as text.
 """
 import hashlib
 from pathlib import Path
@@ -118,6 +122,43 @@ def code_only(data):
     return bytes(out)
 
 
+# Code changed from the originals (code_only's lines, comments as their
+# markers): name -> pairs (the lines now, the original's lines), each run of
+# lines now found once and put back as the original's (none: lines added).
+CHANGED = {
+    "STARS_X1.SL": [
+        # a blank PCG pattern
+        (["", "//", "//", "//", "//", "//", "ARRAY BYTE BLANK[23];"], []),
+        # the blank defined; row 0 without the PCG attribute
+        (["    //", "    PCGDEF(' ',BLANK);", "    //", "    TATR_FILL(0,1,80,24,$27);"],
+         ["    //", "    TATR_FILL(0,0,80,24,$27);"]),
+        # the count's old digits cleared (10 to 9 is not "90")
+        (['        PRINT(%(CNT),"  ");'], ["        PRINT(%(CNT));"]),
+        # the stars bounce at row 1 and start on rows 2 to 21: never on row 0
+        (["            IF (HIGH STARS[IDX+1] <= 1) || (HIGH STARS[IDX+1] >= 23) THEN {"],
+         ["            IF (HIGH STARS[IDX+1] <= 0) || (HIGH STARS[IDX+1] >= 23) THEN {"]),
+        (["        STARS[IDX+1]   = (2+RND(20)) << 8;"], ["        STARS[IDX+1]   = (1+RND(21)) << 8;"]),
+    ],
+    "TILETEST.SL": [(["//", "//", "//", "//", "ARRAY BYTE BLANK[23];", ""], []),
+                    (["\t//", "\tPCGDEF($20, BLANK);"], [])],
+    "TILSPR.SL": [(["", "//", "//", "//", "//", "ARRAY BYTE BLANK[23];"], []),
+                  (["\t//", "\tPCGDEF($20, BLANK);"], [])],
+}
+
+
+def as_original(name, code):
+    """code_only's bytes with CHANGED's pairs for NAME put back (each run of
+    lines now must be there once)."""
+    lines = code.split(b"\n")
+    for now, original in CHANGED.get(name, []):
+        now = [line.encode("latin-1") for line in now]
+        hits = [i for i in range(len(lines) - len(now) + 1) if lines[i:i + len(now)] == now]
+        if len(hits) != 1:
+            raise AssertionError(f"{name}: {now!r} found {len(hits)} times")
+        lines[hits[0]:hits[0] + len(now)] = [line.encode("latin-1") for line in original]
+    return b"\n".join(lines)
+
+
 class X1Samples(unittest.TestCase):
 
     def test_the_set(self):
@@ -142,7 +183,8 @@ class X1Samples(unittest.TestCase):
     def test_the_code_is_the_originals(self):
         for name, (_, code) in ORIGINALS.items():
             with self.subTest(name):
-                self.assertEqual(hashlib.sha256(code_only((SAMPLES / name).read_bytes())).hexdigest(), code)
+                self.assertEqual(hashlib.sha256(as_original(name, code_only((SAMPLES / name).read_bytes()))).hexdigest(),
+                                 code)
 
     def test_the_readme_names_the_originals(self):
         readme = (SAMPLES / "README.md").read_text(encoding="utf-8")

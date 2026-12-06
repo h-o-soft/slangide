@@ -286,7 +286,9 @@ C_DROP_RELINK:
 
 ; Built-in names: TRUE, FALSE, and the register variables ^BC .. ^SP
 ; (slangc's: words at the runtime's _BC .. _SP; ^A is _AF + 1, ^CY is
-; _CARRY). Their address is known only at the link (C_REGFIX).
+; _CARRY). _AF is 3 bytes, F, A and 0, so the word ^A is A alone and
+; writing it leaves ^CARRY (GETREG puts the 0 back). Their address is known
+; only at the link (C_REGFIX).
 C_BUILTINS:
  LD HL,C_REGVARS
 C_BUILTINS_REG:
@@ -311,7 +313,7 @@ C_BUILTINS_REG:
  JR C_BUILTINS_REG
 C_REGVARS:
  DB 3,"^BC",0,3,"^DE",2,3,"^HL",4,3,"^IX",6,3,"^IY",8,3,"^AF",10,2,"^A",11
- DB 6,"^CARRY",12,3,"^CY",12,5,"^ZERO",14,3,"^SP",16,0
+ DB 6,"^CARRY",13,3,"^CY",13,5,"^ZERO",15,3,"^SP",17,0
 C_BUILTINS_CONST:
  LD HL,C_BUILTIN_LIST
 C_BUILTINS_NEXT:

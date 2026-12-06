@@ -1839,7 +1839,9 @@ E_MSG_FSRCSTAYS: DB E_ERR,"Copied, but the source stays (it could not be deleted
 E_MSG_FDONE:     DB "Done.",0
 E_MSG_FPROT:     DB E_ERR,"Used by the IDE: not that one.",0
 E_MSG_FNOTHAT:   DB E_ERR,"Choose a file or a folder.",0
-E_MSG_FSAVEAGAIN: DB "Moved. The text has no file now: save it again with EXTEND A.",0
+E_MSG_FSAVEAGAIN: DB "Moved. The text has no file now: save it again with "
+ INCLUDE "host/ehost_cmdkey.inc"
+ DB " A.",0
 E_MSG_FNOWORK:   DB E_ERR,"No free work name (~SLC0.TMP .. ~SLC9.TMP are all there).",0
 E_MSG_FREADFAIL: DB E_ERR,"Read failed. Nothing was changed.",0
 E_MSG_FWRITEFAIL: DB E_ERR,"Write failed (is the card full?). Nothing was changed.",0

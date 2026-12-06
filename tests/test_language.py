@@ -102,6 +102,19 @@ END;
 CONST K2 = LK + 2;
 """)
 
+    def test_a_file_included_twice(self):
+        # #INCLUDE takes a file as many times as it is written, also from
+        # inside another file: its names are defined twice (manual/language.md;
+        # TILESPR.LIB with SPRLIB.LIB on the X1, manual-x1)
+        self.put("B.SL", "VAR BV;\nF() BEGIN RETURN 7; END;\n")
+        self.put("A.SL", '#INCLUDE "B.SL"\nH() BEGIN RETURN F() + 1; END;\n')
+        for source in ('#INCLUDE "B.SL"\n#INCLUDE "B.SL"\n', '#INCLUDE "B.SL"\n#INCLUDE "A.SL"\n'):
+            with self.subTest(source=source):
+                run = self.compile_run(source + "MAIN() BEGIN PRINT(F(), /); END;\n")
+                self.assertFalse(run.compiled)
+                self.assertIn("B.SL Line 1: Name already defined", run.screen)
+                self.assertIn("B.SL Line 2: Name already defined", run.screen)
+
     def test_forward_typed_calls_into_an_include(self):
         # C2b carried over: functions defined in an included file and
         # inside #IF are known before their definition, with their types
@@ -803,6 +816,24 @@ END;
         run = self.compile_run("ARRAY A[1] = {1, 2, 3, 4, 5};\nVAR V[3];\nMAIN() BEGIN END;\n")
         self.assertEqual(errors(run), [(1, "More initial values than elements"), (2, "Syntax error")])
 
+    def test_target_index_counted_once(self):
+        # ++ -- and += -= with a side effect in the target's index: the
+        # target's address is worked out once (slangc refuses these forms
+        # since it would work it out twice: docs/language-diff.md)
+        run = self.compile_run("""ARRAY T[3];
+VAR I, N;
+G() BEGIN N++; RETURN 0; END;
+MAIN()
+BEGIN
+  I = 0; T[0] = 10; T[1] = 20; T[I++]++; PRINT(I, " ", T[0], " ", T[1], /);
+  I = 0; T[0] = 10; T[1] = 20; T[I++] += 1; PRINT(I, " ", T[0], " ", T[1], /);
+  I = 0; T[0] = 10; T[1] = 20; T[I] += (I = I + 1); PRINT(I, " ", T[0], " ", T[1], /);
+  N = 0; T[0] = 10; T[G()] -= 3; PRINT(N, " ", T[0], /);
+  I = 0; T[0] = 10; T[1] = 20; ++T[I++]; PRINT(I, " ", T[0], " ", T[1], /);
+END;
+""")
+        self.assertEqual(run.text, "1 11 20\r1 11 20\r1 11 20\r1 7\r1 11 20\r", run.screen)
+
 
 class C12Calls(Language):
     def test_runtime_functions(self):
@@ -877,6 +908,23 @@ BEGIN
   ^HL++; ^SP += 2; PRINT(^HL, " ", ^SP, /);
 END;
 """)
+
+    def test_a_is_a_alone(self):
+        # _AF is F, A and 0 (slang #317): ^A does not take in ^CARRY's byte,
+        # writing ^A leaves ^CARRY, and GETREG puts the 0 back (a value over
+        # 255 written to ^A left its high byte); before it: 274 1 / 22136 86 /
+        # 86 after GETREG
+        run = self.same_as_slangc("""MAIN()
+BEGIN
+  ^AF = $1234; ^CARRY = 1;
+  PRINT(^A, " ", ^CARRY, /);
+  ^A = $5678;
+  PRINT(^A, " ", ^CARRY, " ", ^AF, /);
+  GETREG();
+  PRINT(^A / 256, /);
+END;
+""")
+        self.assertEqual(run.text, "18 1\r22136 1 30772\r0\r")
 
     def test_call_errors(self):
         run = self.compile_run("MACHINE M(2):$C100, N;\nMAIN()\nBEGIN\n  M(1);\n  NOSUCH(1);\nEND;\n")

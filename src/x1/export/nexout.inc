@@ -151,7 +151,7 @@ E_MSG_NEXSIZE:  DB " (",0
 E_MSG_COMBYTES: DB " bytes).",0
 E_MSG_NEXFAIL:  DB E_ERR,"Writing ",0
 E_MSG_NEXFAIL2: DB " failed. A file of that name is as it was.",0
-E_MSG_NEXBAD:   DB E_ERR,"The COM would be the file itself: rename it (EXTEND A).",0
-E_MSG_COMIDE:   DB E_ERR,"The COM would be SLANGIDE.COM: rename the file (EXTEND A).",0
-E_MSG_COMORG:   DB E_ERR,"A COM starts at 0100H: no ORG for EXTEND W.",0
+E_MSG_NEXBAD:   DB E_ERR,"The COM would be the file itself: rename it (ESC A).",0
+E_MSG_COMIDE:   DB E_ERR,"The COM would be SLANGIDE.COM: rename the file (ESC A).",0
+E_MSG_COMORG:   DB E_ERR,"A COM starts at 0100H: no ORG for ESC W.",0
 E_MSG_COMKEPT:  DB E_ERR,"Writing the COM failed. The old COM is in ",0

@@ -86,6 +86,12 @@ ARRAY BYTE TILE_MAP[] = {
 	2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2
 };
 
+// A blank PCG pattern (24 bytes of 0: WORK is cleared at start). The PCG's
+// contents are undefined at power-on on a real X1 (emulators show them
+// black), so every character shown with the PCG attribute is defined here,
+// the blank too.
+ARRAY BYTE BLANK[23];
+
 VAR SCX, SCY;
 
 VSYNC_PROC()
@@ -100,6 +106,8 @@ VAR K;
 
 	// PCG definitions (1 character per VSync)
 	PCGDEFS(0, TILEPCG, 8);
+	// TILE_INIT fills the screen with $20 under the PCG attribute: a blank $20
+	PCGDEF($20, BLANK);
 
 	// initialize tilemap
 	TILE_INIT();

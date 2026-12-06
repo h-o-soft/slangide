@@ -185,6 +185,12 @@ CONST MAP_CH = 64;
 CONST SCROLL_MARGIN = 8;
 CONST PRT_MAX = 7;
 
+// A blank PCG pattern (24 bytes of 0: WORK is cleared at start). The PCG's
+// contents are undefined at power-on on a real X1 (emulators show them
+// black), so every character shown with the PCG attribute is defined here,
+// the blank too.
+ARRAY BYTE BLANK[23];
+
 VAR I;
 VAR PX, PY, SCX, SCY;
 
@@ -289,6 +295,8 @@ VAR K, SPX, SPY;
 
 	// define 8 TILEPCG patterns
 	PCGDEFS(0, TILEPCG, 8);
+	// TILE_INIT fills the screen with $20 under the PCG attribute: a blank $20
+	PCGDEF($20, BLANK);
 
 	TILE_INIT();
 	TILE_SET_MAP(TILE_MAP, TILE_IDX, 0);

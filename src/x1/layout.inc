@@ -54,7 +54,7 @@ PPI_B           EQU 01A01H          ; 8255 port B: bit6 0 = sub CPU takes a byte
 SUB_KEY         EQU 0E6H            ; sub CPU command: the key now (flags, ASCII)
 SUB_SETVEC      EQU 0E4H            ; sub CPU command: its key interrupt's vector (then the
                                     ;  vector; 0: no interrupt)
-LSX_KEYVEC      EQU 0C8H            ; the vector LSX-Dodgers 1.62c/1.63 gives it (X1CHECK)
+LSX_KEYVEC      EQU 0C8H            ; the vector LSX-Dodgers 1.62c-1.64 gives it (X1CHECK)
 PPI_C           EQU 01A03H          ; 8255 port C
 CRT_MODE        EQU 01FD0H          ; display mode (turbo)
 CRT_SWITCH      EQU 01FF0H          ; bit0: 1 = 15kHz (X1), 0 = 24kHz (turbo high resolution)
@@ -64,7 +64,7 @@ PSG_REG         EQU 01C00H          ; AY-3-8910: register select
 PSG_DATA        EQU 01B00H          ;  and its data
 LSX_INTTAB      EQU 0EEC0H          ; LSX's IM 2 table (I = EEH): CTC channel 1 at +2
 ; The turbo (LSX's _CTC is the turbo's own CTC).
-LSX_CTC         EQU 0EE8CH          ; LSX-Dodgers 1.62c/1.63's _CTC: the CTC it chose (channel 2's port)
+LSX_CTC         EQU 0EE8CH          ; LSX-Dodgers 1.62c-1.64's _CTC: the CTC it chose (channel 2's port)
 TURBO_CTC2      EQU 01FA2H          ;  the turbo's CTC (1FA0H) as it is there
 CTC_CH0         EQU 01FA0H          ; channel 0: the BREAK watch while a program runs
 DMA_PORT        EQU 01F87H          ; Z80 DMA (1F80H-1F8FH; LSX writes 1F87H)
@@ -190,7 +190,7 @@ USER_LIMIT      EQU RT_BASE-X1_STACK
 RT_END          EQU 0CF00H          ; the reserved area ends (TPA_MIN): CEE0H-CEFFH its stack
 RT_STACK        EQU 0CEE0H          ;  (the read-back and LSX's 09H after it)
 HD_BASE         EQU 0CF00H          ; no EMM: the hard disk's storage code (HDDRV.ASM), from
-HD_LIMIT        EQU 0D106H          ;  RT_END to LSX-Dodgers 1.62c/1.63's BDOS with LD-hdd (518 bytes)
+HD_LIMIT        EQU 0D106H          ;  RT_END to LSX-Dodgers 1.62c-1.64's BDOS with LD-hdd (518 bytes)
 LOAD_AT         EQU 0CA00H          ; a run's loader: in the program's stack, above the guard
 GATE_STACK      EQU LOAD_AT         ; the gate's stack until the read-back: in the
                                     ;  program's (done with), below the loader

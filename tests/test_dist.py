@@ -27,10 +27,10 @@ URL_MARK = "【URL 未定】"            # the repository URL, filled in when pu
 
 TOP = ["CHANGES.md", "LICENSE-APACHE-2.0.txt", "LICENSE-SLANG.txt", "LICENSE.txt",
        "README.en.md", "README.md", "THIRD_PARTY_NOTICES.md"]
-SAMPLES = ["BANKS", "CATCH", "FMANDEL", "FURUI", "HELLO", "INPUT", "MODULE", "MUSIC", "PICTURE",
+SAMPLES = ["BANKS", "CATCH", "DMA", "FMANDEL", "FURUI", "HELLO", "INPUT", "L2DRAW", "MODULE", "MUSIC", "PAGELOAD", "PCM", "PICTURE",
            "RAINBOW", "REACT", "SOUND", "SPR16", "SPRITES", "STARS", "TILES", "TONE"]
-DATA = ["ARKOS.TXT", "BGM.AKM", "BLOCK.NXP", "BLOCK.TIL", "PSGAKM.BIN", "SE.AKX",
-        "SPR.SPR", "ZXNEXT.NXI", "ZXNEXT.NXP"]
+DATA = ["ARKOS.TXT", "BGM.AKM", "BLOCK.NXP", "BLOCK.TIL", "BOOM.PCM", "COIN.PCM", "ENGINE.PCM", "LASER.PCM",
+        "PSGAKM.BIN", "SE.AKX", "SPR.SPR", "ZXNEXT.NXI", "ZXNEXT.NXP"]
 MANUAL = ["README", "README.en", "asm", "float", "language", "library", "samples", "user-guide"]
 IMAGES = ["catch.png", "editor.png"]
 EXPECTED = sorted(TOP + ["SLANGIDE/SLANGIDE.NEX"] + [f"SLANGIDE/{s}.SL" for s in SAMPLES]
@@ -223,8 +223,8 @@ class Dist(unittest.TestCase):
                     self.assertTrue((ROOT / target).is_file(), f"{name}: {target}")
             shape = dist.readme_shape(re.sub(r"README(\.en)?\.md\)", "README.md)", text))
             shapes[name] = shape
-            for words in ("SLANGIDE-X1-<", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.63",
-                          "SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.",
+            for words in ("SLANGIDE-X1-<", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.64",
+                          "SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.",
                           "https://github.com/h-o-soft/slangide"):
                 self.assertIn(words, text, name)
         self.assertEqual(shapes["README.md"], shapes["README.en.md"])
@@ -333,7 +333,7 @@ class X1Notices(unittest.TestCase):
 
     def test_the_next_ones_are_the_next_ones(self):
         notices = (ROOT / "dist/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-        for word in ("GRAPH", "MAGIC", "LSX-Dodgers 1.62c", "LSX-Dodgers 1.63", "LD-hdd", "X1"):
+        for word in ("GRAPH", "MAGIC", "LSX-Dodgers 1.62c", "LSX-Dodgers 1.63", "LSX-Dodgers 1.64", "LD-hdd", "X1"):
             self.assertNotIn(word, notices)
 
 
@@ -440,16 +440,16 @@ class X1Package(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             (work / "ldsys.d88").write_bytes(self.system)
-            with zipfile.ZipFile(work / "ldsys_163.zip", "w") as package:
+            with zipfile.ZipFile(work / "ldsys_164.zip", "w") as package:
                 package.writestr("ldsys.d88", self.system)
-            for given in ("ldsys.d88", "ldsys_163.zip"):
+            for given in ("ldsys.d88", "ldsys_164.zip"):
                 self.assertEqual(dist.ldsys(work / given), self.system, given)
             changed = bytearray(self.system)
             changed[0x1000] ^= 1
             (work / "ldsys.d88").write_bytes(changed)
-            with zipfile.ZipFile(work / "ldsys_163.zip", "w") as package:
+            with zipfile.ZipFile(work / "ldsys_164.zip", "w") as package:
                 package.writestr("ldsys.d88", bytes(changed))
-            for given in ("ldsys.d88", "ldsys_163.zip"):
+            for given in ("ldsys.d88", "ldsys_164.zip"):
                 with self.subTest(given), self.assertRaisesRegex(dist.DistError, "SHA-256"):
                     dist.ldsys(work / given)
             with self.assertRaises(dist.DistError):

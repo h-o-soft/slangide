@@ -86,9 +86,11 @@ class Progress(X1Compiler):
         said = [r[:35].rstrip() for r in self.hits(self.csym["X_PHASE_SAY"] + 3)]   # (after CALL X_PHASE)
         self.assertEqual(said, ["Reading TILELIB.LIB", "Compiling", "Linking", "Writing SOURCE.MAP", "Finishing"])
 
-    def shown_then(self, source, key, stop):
+    def shown_then(self, source, key, stop, overlay=None):
         """KEY on SOURCE (an #INCLUDE of LIB.SL): a stage's name seen while it
-        compiles, then the run to STOP -> row 0's columns 40-79 there."""
+        compiles, then the run to STOP -> row 0's columns 40-79 there. With
+        OVERLAY (a compiler page at A000H), only a stop of the compiler with
+        that page in: the other overlays run at the same addresses."""
         (self.home / "LIB.SL").write_bytes(crlf("F() BEGIN RETURN 7; END;\n"))
         self.start(crlf(source))
         self.cmd(key)
@@ -97,7 +99,14 @@ class Progress(X1Compiler):
         self.m.x1_run(1)
         self.m.x1_break_at(stop)
         try:
-            self.assertEqual(self.m.x1_run(COMPILE_STEPS), 3)
+            while True:
+                self.assertEqual(self.m.x1_run(COMPILE_STEPS), 3)
+                if overlay is None or (self.m.x1_peek(self.ksym["K_RUNNING"]) == self.lay["COMP_COMPILER"]
+                                       and self.m.x1_peek(self.csym["CV_OVL"]) == overlay):
+                    break
+                self.m.x1_break_at(65536)
+                self.m.x1_run(1)
+                self.m.x1_break_at(stop)
         finally:
             self.m.x1_break_at(65536)
         return self.row0(40, 79)
@@ -114,7 +123,7 @@ class Progress(X1Compiler):
         # ESC R: "Finishing" while ESC R's CRC is taken,
         # then gone after "Compiled." is out, before the program
         row = self.shown_then('#INCLUDE "LIB.SL"\nMAIN()\nBEGIN\n  PRINT(F(), /);\nEND;\n', "R",
-                              self.csym["X_RERUNSAVE"])
+                              self.csym["X_RERUNSAVE"], self.lay["PG_COMP2"])   # (in the back end)
         self.assertEqual(row[:35].rstrip(), "Finishing")
         self.m.x1_break_at(self.ksym["K_RUNIMAGE"])
         try:

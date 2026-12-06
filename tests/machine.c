@@ -44,9 +44,13 @@ static unsigned alloc_calls, free_calls, api_hooks[256];
 static unsigned dos_major, dos_minor, core_version;
 static unsigned char host_sys[0x1cb], latch7ffd, latch1ffd;
 static unsigned interrupt_at, natural_frames, user_calls;
+/* NMOS Z80: LD A,I (or LD A,R) that takes an interrupt reads P/V = 0 even with
+ * interrupts on. The next lai_misreads LD A,I read it so (nx_lai_misread). */
+static unsigned lai_misreads;
 static unsigned standalone;   /* A: a NEX of its own runs: its calls are a user program's */
 /* Fault injection: the nth call of `hook` (counted from nx_fail_hook) fails:
- * mode 0 = error 6 with CF, mode 1 = half the bytes for F_READ / F_WRITE. */
+ * mode 0 = error 6 with CF, mode 1 = half the bytes for F_READ / F_WRITE,
+ * mode 3 = F_READ reads half the bytes, then error 6 with CF (BC = the bytes read). */
 static unsigned fail_hook = 256, fail_nth, fail_mode, fail_count, fail_times = 1;
 static unsigned char hit[65536], trace_on;
 /* A at each arrival at watch_pc (the runtime's PRT), for comparing runs. */
@@ -59,6 +63,156 @@ static unsigned char watched[65536];
  * DMA: last command on port 6BH was not 83H). */
 static unsigned long copper_at, dma_at;
 static unsigned copper_reg, copper_value, dma_page, dma_offset, dma_value, dma_enabled;
+/* zxnDMA (port 6BH), from the Next wiki's DMA page: the write registers
+ * WR0-WR6 and their following bytes. ENABLE (87H) after LOAD (CFH) moves the
+ * bytes through the MMU as the CPU sees them (rd/wr: ROM pages are not
+ * written); a port set as I/O (WR1/WR2 bit 3) is read or written as a port.
+ * - Continuous (and byte) mode: all at once at ENABLE, spending the cycles
+ *   (cycle lengths from the timing bytes; 3 when no timing byte came: not
+ *   stated by the wiki). With a prescaler left over, each byte takes the
+ *   prescaler's time instead (the CPU waits).
+ * - Burst mode with a prescaler: one byte each prescaler x dma_unit T-states
+ *   (875kHz / prescaler; dma_unit = the T-states of 1/875,000 s: 32 at the
+ *   model's 28MHz frame of 560,000 T, 4 with nx_frame_length(70000)), while
+ *   the CPU runs; each byte spends its cycles. At the end of the block, auto
+ *   restart (WR5 bit 5) starts it again from the LOADed addresses, else it
+ *   stops.
+ * - Reading (BBH: a read mask follows; A7H: start the read sequence again):
+ *   each IN from 6BH gives the next masked item (status, counter low/high,
+ *   port A low/high, port B low/high), round again after the last. The values
+ *   are those of that moment (no copy is taken at A7H), the worse case for a
+ *   reader; nx_dma_step_before_in(n) moves the DMA one byte before the nth IN.
+ * A length of 0 moves nothing (not stated by the wiki). Every write to a port
+ * xxDFH (the DAC) is kept with its time and whether the DMA or an OUT made it
+ * (nx_dac_*). */
+static unsigned char rd(void *unused, unsigned short address);
+static void wr(void *unused, unsigned short address, unsigned char value);
+static void pout(z80 *z, unsigned char port, unsigned char value);
+static unsigned char pin(z80 *z, unsigned char port);
+static unsigned dma_a, dma_b, dma_len, dma_wr0, dma_wr1, dma_wr2, dma_wr4, dma_wr5, dma_cyc_a, dma_cyc_b;
+static unsigned dma_ca, dma_cb, dma_loaded, dma_follow[8], dma_nfollow, dma_pre, dma_count;
+static unsigned dma_live, dma_mask = 0x7f, dma_rindex, dma_in_count, dma_step_in;
+static unsigned long dma_bytes, dma_runs, dma_next, frame_length = 560000, dma_writes;
+static void dma_reset(void) {
+    dma_a = dma_b = dma_len = 0; dma_wr0 = 0; dma_wr1 = dma_wr2 = 0x10;   /* increment */
+    dma_cyc_a = dma_cyc_b = 3; dma_loaded = 0; dma_nfollow = 0;
+    dma_pre = 0; dma_wr4 = dma_wr5 = 0; dma_live = 0; dma_ca = dma_cb = dma_count = 0;
+}
+static int dma_step(unsigned address, int mode) {   /* mode: WR1/WR2 bits 5:4 */
+    return ((mode & 0x30) == 0x10 ? address + 1 : (mode & 0x30) == 0 ? address - 1 : address) & 65535;
+}
+/* The DAC: every write to a port xxDFH, with the T-state it came at. */
+#define DAC_MAX (1u << 20)
+static unsigned char dac_value[DAC_MAX], dac_dma[DAC_MAX], dma_moving;
+static unsigned long dac_time[DAC_MAX];
+static unsigned dac_n;
+static void port_write(unsigned port, unsigned char value) {
+    unsigned char b = cpu.b; cpu.b = port >> 8; pout(&cpu, port & 255, value); cpu.b = b;
+}
+static unsigned char port_read(unsigned port) {
+    unsigned char b = cpu.b, v; cpu.b = port >> 8; v = pin(&cpu, port & 255); cpu.b = b; return v;
+}
+/* One byte: A to B or B to A, as the CPU would see it; the addresses step. */
+static void dma_move(void) {
+    unsigned a_to_b = dma_wr0 & 4;
+    unsigned from = a_to_b ? dma_ca : dma_cb, to = a_to_b ? dma_cb : dma_ca;
+    unsigned from_mode = a_to_b ? dma_wr1 : dma_wr2, to_mode = a_to_b ? dma_wr2 : dma_wr1;
+    unsigned char v = from_mode & 8 ? port_read(from) : rd(NULL, from);
+    dma_moving = 1;
+    if (to_mode & 8) port_write(to, v); else wr(NULL, to, v);
+    dma_moving = 0;
+    from = dma_step(from, from_mode); to = dma_step(to, to_mode);
+    if (a_to_b) {dma_ca = from; dma_cb = to;} else {dma_ca = to; dma_cb = from;}
+    dma_count++; dma_bytes++;
+}
+static unsigned long dma_period(void) {return (unsigned long)dma_pre * (frame_length / 17500);}
+static void dma_run(void) {
+    if (!dma_loaded) return;
+    for (unsigned n = 0; n < dma_len; n++) {
+        dma_move();
+        cpu.cyc += dma_pre ? dma_period() : dma_cyc_a + dma_cyc_b;
+    }
+    dma_runs++;
+    dma_loaded = 0;
+}
+/* Burst mode: the bytes due by now (the CPU runs between them). */
+static void dma_tick(void) {
+    dma_move(); cpu.cyc += dma_cyc_a + dma_cyc_b; dma_next += dma_period();
+    if (dma_count >= dma_len) {
+        dma_count = 0;
+        if (dma_wr5 & 0x20) {dma_ca = dma_a; dma_cb = dma_b;} else dma_live = 0;
+    }
+}
+static unsigned char dma_read(void) {
+    if (dma_step_in && ++dma_in_count == dma_step_in && dma_live) {dma_tick(); dma_step_in = 0;}
+    for (unsigned tries = 0; tries < 7; tries++) {
+        unsigned i = dma_rindex; dma_rindex = (dma_rindex + 1) % 7;
+        if (!(dma_mask & (1u << i))) continue;
+        switch (i) {
+        case 0: return 0x1a | (dma_live ? 0 : 0x20) | (dma_count ? 1 : 0);   /* 00E1101T */
+        case 1: return dma_count & 255;
+        case 2: return dma_count >> 8;
+        case 3: return dma_ca & 255;
+        case 4: return dma_ca >> 8;
+        case 5: return dma_cb & 255;
+        default: return dma_cb >> 8;
+        }
+    }
+    return 255;
+}
+/* The bytes after a base byte: what each one sets (register, part). */
+enum {F_ALO, F_AHI, F_LLO, F_LHI, F_T1, F_T2, F_PRE, F_BLO, F_BHI, F_SKIP, F_MASK};
+static void dma_write(unsigned char v) {
+    dma_writes++;
+    if (dma_nfollow) {
+        unsigned f = dma_follow[0];
+        memmove(dma_follow, dma_follow + 1, sizeof(dma_follow) - sizeof(dma_follow[0])); dma_nfollow--;
+        if (f == F_ALO) dma_a = (dma_a & 0xff00) | v;
+        else if (f == F_AHI) dma_a = (dma_a & 0xff) | v << 8;
+        else if (f == F_LLO) dma_len = (dma_len & 0xff00) | v;
+        else if (f == F_LHI) dma_len = (dma_len & 0xff) | v << 8;
+        else if (f == F_BLO) dma_b = (dma_b & 0xff00) | v;
+        else if (f == F_BHI) dma_b = (dma_b & 0xff) | v << 8;
+        else if (f == F_T1 || f == F_T2) {
+            unsigned cycles = (v & 3) == 0 ? 4 : (v & 3) == 1 ? 3 : 2;
+            if (f == F_T1) dma_cyc_a = cycles; else dma_cyc_b = cycles;
+            if (f == F_T2 && (v & 0x20)) dma_follow[dma_nfollow++] = F_PRE;
+        }
+        else if (f == F_PRE) dma_pre = v;
+        else if (f == F_MASK) {dma_mask = v & 0x7f; dma_rindex = 0;}
+        return;
+    }
+    dma_nfollow = 0;
+#define FOLLOW(bit, what) if (v & (bit)) dma_follow[dma_nfollow++] = (what)
+    if (!(v & 0x80) && (v & 3)) {                      /* WR0 */
+        dma_wr0 = v;
+        FOLLOW(0x08, F_ALO); FOLLOW(0x10, F_AHI); FOLLOW(0x20, F_LLO); FOLLOW(0x40, F_LHI);
+    } else if (!(v & 0x80) && (v & 7) == 4) {          /* WR1 */
+        dma_wr1 = v; FOLLOW(0x40, F_T1);
+    } else if (!(v & 0x80) && (v & 7) == 0) {          /* WR2 */
+        dma_wr2 = v; FOLLOW(0x40, F_T2);
+    } else if ((v & 0x83) == 0x80) {                   /* WR3 */
+        FOLLOW(0x08, F_SKIP); FOLLOW(0x10, F_SKIP);
+    } else if ((v & 0x83) == 0x81) {                   /* WR4 */
+        dma_wr4 = v;
+        FOLLOW(0x04, F_BLO); FOLLOW(0x08, F_BHI); FOLLOW(0x10, F_SKIP);
+    } else if ((v & 0xc7) == 0x82) {                   /* WR5 */
+        dma_wr5 = v;
+    } else if (v == 0xc3) {dma_reset(); dma_enabled = 0;}
+    else if (v == 0xc7) dma_cyc_a = 3;
+    else if (v == 0xcb) dma_cyc_b = 3;
+    else if (v == 0xcf) {dma_ca = dma_a; dma_cb = dma_b; dma_loaded = 1; dma_count = 0;}
+    else if (v == 0xbb) dma_follow[dma_nfollow++] = F_MASK;
+    else if (v == 0xa7) dma_rindex = 0;
+    else if (v == 0x83) {dma_enabled = 0; dma_live = 0;}
+    else if (v == 0x87) {
+        dma_enabled = 1;
+        if ((dma_wr4 & 0x60) == 0x40 && dma_pre && dma_loaded) {
+            dma_live = 1; dma_loaded = 0; dma_next = cpu.cyc + dma_period();
+        } else dma_run();
+    }
+#undef FOLLOW
+}
 /* NextZXOS may keep directory/FAT updates in memory after F_CLOSE: a file the
  * IDE wrote must get F_SYNC before its close. dirty[] marks handles written
  * since their last F_SYNC; closing a dirty handle from the IDE counts. */
@@ -95,7 +249,20 @@ static unsigned char flags(void) {
    counted, FEH's last write kept (the border). */
 static unsigned char spr_status, mouse[3], border;
 static unsigned spr57_writes;
+/* The screen line (NextReg 1EH bit 0: the high bit, 1FH: the low byte), from
+ * the time: frame_lines lines (311; nx_frame_lines(264): 60Hz) in each
+ * frame_length T-states, line 0 at T-state 0. The line goes on between two
+ * reads, so a reader can see the low byte carry into the high bit. */
+static unsigned frame_lines = 311;
+/* The keys planned in time (nx_key_plan, below). */
+#define PLAN_MAX 64
+static unsigned long plan_from[PLAN_MAX], plan_to[PLAN_MAX];
+static unsigned char plan_ch[PLAN_MAX];
+static unsigned plan_n;
+static int plan_shown = -1;
+static unsigned screen_line(void) {return (unsigned)(cpu.cyc % frame_length * frame_lines / frame_length);}
 static unsigned char pin(z80 *z, unsigned char port) {
+    if (port == 0x6b) return dma_read();
     if (port == 0x3b && z->b == 0x30) {unsigned char v = spr_status; spr_status = 0; return v;}
     if (port == 0xdf && (z->b == 0xfb || z->b == 0xff || z->b == 0xfa))
         return mouse[z->b == 0xfb ? 0 : z->b == 0xff ? 1 : 2];
@@ -103,6 +270,8 @@ static unsigned char pin(z80 *z, unsigned char port) {
         unsigned bank = (regs[0x43] >> 4) & 7, index = regs[0x40];
         if (selected == 0x41) return palettes[bank][index][0];
         if (selected == 0x44) return palettes[bank][index][1];
+        if (selected == 0x1e) return screen_line() >> 8;
+        if (selected == 0x1f) return screen_line() & 255;
         return regs[selected];
     }
     if (port == 0xfe) {
@@ -139,7 +308,11 @@ static void pout(z80 *z, unsigned char port, unsigned char value) {
         if (spr_byte == 5) {spr_byte = 0; spr_slot = (spr_slot + 1) & 127;}
         return;
     }
-    if (port == 0x6b) {if (value == 0x83) dma_enabled = 0; if (value == 0x87) dma_enabled = 1; return;}
+    if (port == 0x6b) {dma_write(value); return;}
+    if (port == 0xdf) {
+        if (dac_n < DAC_MAX) {dac_value[dac_n] = value; dac_dma[dac_n] = dma_moving; dac_time[dac_n++] = cpu.cyc;}
+        return;
+    }
     if (port == 0x3b && z->b == 0x24) selected = value;
     else if (port == 0x3b && z->b == 0x25) {
         unsigned bank = (regs[0x43] >> 4) & 7, index = regs[0x40];
@@ -266,6 +439,7 @@ static int injected(unsigned hook, unsigned *count) {
     if (fail_count >= fail_nth + fail_times - 1) fail_hook = 256;
     if (fail_mode == 1 && count) {*count /= 2; return 0;}
     if (fail_mode == 2 && count) return 2;   /* F_READ: the data comes back changed */
+    if (fail_mode == 3 && hook == 0x9d) {*count /= 2; return 3;}
     error(6);
     return 1;
 }
@@ -339,7 +513,9 @@ static void api(void) {
         for (; n < count; n++) {int b = fgetc(files[cpu.a]); if (b == EOF) break; wr(NULL, position + n, b);}
         if (changed == 2 && n) wr(NULL, position + n / 2, rd(NULL, position + n / 2) ^ 0x20);
         spend(40UL * n);
-        setbc(n); setde(n); sethl(position + n); ok(); break;
+        setbc(n); setde(n); sethl(position + n);
+        if (changed == 3) error(6); else ok();
+        break;
     }
     case 0x9e: {
         if (!handle()) {error(7); break;}
@@ -499,8 +675,11 @@ int nx_init(const char *directory, const char *nexname) {
     for (unsigned i = 0; i < sizeof(host_sys); i++) host_sys[i] = (i * 29 + (i >> 3) + 0x53) & 255;
     host_sys[0x5c] = latch7ffd; host_sys[0x67] = latch1ffd;
     memcpy(ram[10] + 0x1b00, host_sys, sizeof(host_sys));
-    interrupt_at = 65536; natural_frames = 1; user_calls = 0;
-    fail_hook = 256; trace_on = 0; copper_at = dma_at = 0; dma_enabled = 0;
+    interrupt_at = 65536; natural_frames = 1; user_calls = 0; lai_misreads = 0;
+    fail_hook = 256; trace_on = 0; copper_at = dma_at = 0; dma_enabled = 0; dma_reset(); dma_bytes = dma_runs = 0;
+    dma_mask = 0x7f; dma_rindex = dma_in_count = dma_step_in = 0; dac_n = 0; frame_length = 560000;
+    frame_lines = 311; plan_n = 0; plan_shown = -1;
+    dma_writes = 0;
     watch_pc = 65536; watch_len = 0; also_n = 0; stop_pc2 = 65536;
     memset(dirty, 0, sizeof(dirty)); unsynced_kernel_closes = sync_calls = 0;
     slangide_folder = 1;
@@ -508,9 +687,43 @@ int nx_init(const char *directory, const char *nexname) {
     cpu.pc = header[14] | header[15] << 8; cpu.sp = header[12] | header[13] << 8; cpu.c = 0;
     cpu.iy = 0x5c3a;
     reset_seen = 0; api_count = 0; print_len = 0; printed[0] = 0;
-    next_frame = 560000; frames_raised = 0; stop_pc = 65536;
+    next_frame = frame_length; frames_raised = 0; stop_pc = 65536;
     return 1;
 }
+/* Keys in time, for the ROM's KEY_SCAN (028EH), KEY_TEST (031EH) and
+ * KEY_CODE (0333H), which the model has not: nx_key_plan(from, to, ch) holds
+ * the key ch (what KEY_CODE gives) from T-state `from` until before `to`.
+ * While a plan is set, stand-ins at those addresses give the key held as
+ * KEY_SCAN is entered (no key between the plan's keys), as test_pcm's do: the
+ * keys are read there, as the ROM reads the matrix there, and the stand-ins
+ * stay as they are until the next KEY_SCAN (never rewritten while they run). */
+static void rom_bytes(unsigned address, const unsigned char *data, unsigned n) {
+    memcpy(rom + address, data, n);
+}
+static void plan_show(void) {
+    int ch = 0;
+    for (unsigned i = 0; i < plan_n; i++)
+        if (cpu.cyc >= plan_from[i] && cpu.cyc < plan_to[i]) {ch = plan_ch[i]; break;}
+    if (ch == plan_shown) return;
+    plan_shown = ch;
+    if (!ch) {
+        static const unsigned char none[] = {0x26, 0x12, 0xF6, 0x01, 0xC9};   /* LD H,12H; OR 1; RET */
+        rom_bytes(0x028E, none, sizeof(none));
+        return;
+    }
+    static const unsigned char scan[] = {0xAF, 0xC9};                        /* XOR A; RET */
+    unsigned char test[] = {0x3E, (unsigned char)ch, 0x37, 0xC9};            /* LD A,ch; SCF; RET */
+    unsigned char code[] = {0x21, (unsigned char)ch, 0x02, 0x7D, 0xC9};      /* LD HL,02chH; LD A,L; RET */
+    rom_bytes(0x028E, scan, sizeof(scan));
+    rom_bytes(0x031E, test, sizeof(test));
+    rom_bytes(0x0333, code, sizeof(code));
+}
+void nx_key_plan(unsigned long from, unsigned long to, unsigned ch) {
+    if (plan_n < PLAN_MAX) {plan_from[plan_n] = from; plan_to[plan_n] = to; plan_ch[plan_n++] = ch & 255;}
+    plan_shown = -1;
+}
+void nx_key_plan_clear(void) {plan_n = 0; plan_shown = -1;}
+void nx_frame_lines(unsigned n) {frame_lines = n;}
 /* 0 = steps used up, 1 = HALT (if requested), 2 = soft reset, 3 = stop PC,
  * 4 = host contract violation. */
 static unsigned long long total_steps;   /* every step nx_run has made */
@@ -524,6 +737,7 @@ int nx_run(unsigned steps, int stop_on_halt) {
             if (log_skip != cpu.pc) {log_skip = cpu.pc; log_kind = cpu.pc == log_pc[0] ? 1 : 2; return 5;}
         } else log_skip = 65536;
         if (cpu.pc == stop_pc || cpu.pc == stop_pc2) return 3;
+        if (plan_n && cpu.pc == 0x028E && regs[0x50] == 255) plan_show();   /* KEY_SCAN entered */
         if (cpu.pc == 8 && regs[0x50] == 255) {api(); continue;}
         if (cpu.pc == 0x10 && regs[0x50] == 255) {
             if (!host_map_ok()) return 4;
@@ -531,8 +745,9 @@ int nx_run(unsigned steps, int stop_on_halt) {
             cpu.pc = word(cpu.sp); cpu.sp += 2; continue;
         }
         if (stop_on_halt && cpu.halted) return 1;
+        while (dma_live && dma_pre && cpu.cyc >= dma_next) dma_tick();
         if (cpu.cyc >= next_frame) {
-            next_frame = cpu.cyc + 560000;
+            next_frame = cpu.cyc + frame_length;
             if (cpu.iff1 && natural_frames) {z80_gen_int(&cpu, 255); frames_raised++;}
         }
         if (cpu.pc == interrupt_at && cpu.iff1) {
@@ -573,10 +788,15 @@ int nx_run(unsigned steps, int stop_on_halt) {
             cpu.pc = (cpu.pc + 3 + imm) & 65535; cpu.cyc += imm ? 20 : 17;
             continue;
         }
+        if (lai_misreads && rd(NULL, cpu.pc) == 0xED && rd(NULL, (cpu.pc + 1) & 65535) == 0x57) {
+            z80_step(&cpu); cpu.pf = 0; lai_misreads--;
+            continue;
+        }
         z80_step(&cpu);
     }
     return 0;
 }
+void nx_lai_misread(unsigned n) {lai_misreads = n;}
 void nx_fail_hook(unsigned hook, unsigned nth, unsigned mode) {
     fail_hook = hook; fail_nth = nth; fail_mode = mode; fail_count = 0; fail_times = 1;
 }
@@ -591,6 +811,24 @@ void nx_dma_arm(unsigned delay, unsigned page, unsigned offset, unsigned value) 
     dma_at = cpu.cyc + delay; dma_page = page & 255; dma_offset = offset; dma_value = value & 255;
 }
 unsigned nx_dma_enabled(void) {return dma_enabled;}
+unsigned nx_dma_live(void) {return dma_live;}           /* a burst transfer is going on */
+unsigned nx_dma_prescaler(void) {return dma_pre;}
+void nx_dma_step_before_in(unsigned n) {dma_step_in = n; dma_in_count = 0;}
+/* The next address of port A (0) or B (1), or A's start (2); n bytes of a burst transfer now
+   (the transfer then waits as long before its next byte); writes to 6BH. */
+unsigned nx_dma_addr(unsigned which) {return which == 2 ? dma_a : which ? dma_cb : dma_ca;}
+void nx_dma_advance(unsigned n) {while (n-- && dma_live) dma_tick();}
+unsigned long nx_dma_writes(void) {return dma_writes;}
+/* 1/50 s in T-states (560,000: 28MHz; 70,000: 3.5MHz): the frame interrupts
+ * and the DMA's prescaler time. Set after nx_init. */
+void nx_frame_length(unsigned long t) {frame_length = t; next_frame = cpu.cyc + t;}
+unsigned nx_dac_count(void) {return dac_n;}
+unsigned nx_dac_value(unsigned i) {return i < dac_n ? dac_value[i] : 0;}
+unsigned long long nx_dac_time(unsigned i) {return i < dac_n ? dac_time[i] : 0;}
+unsigned nx_dac_by_dma(unsigned i) {return i < dac_n ? dac_dma[i] : 0;}   /* 0: an OUT */
+void nx_dac_clear(void) {dac_n = 0;}
+unsigned long nx_dma_bytes(void) {return dma_bytes;}
+unsigned long nx_dma_runs(void) {return dma_runs;}
 unsigned nx_unsynced_kernel_closes(void) {return unsynced_kernel_closes;}
 unsigned nx_sync_calls(void) {return sync_calls;}
 void nx_trace(unsigned on) {trace_on = on; if (on) memset(hit, 0, sizeof(hit));}

@@ -269,5 +269,22 @@ class FilerEntries(X1Machine):
         self.to_key_wait()
 
 
+# LSX-Dodgers 1.64's folder calls (the model's: docs/x1.md): the same tests
+class Scopy164(Scopy):
+    lsx_version = 0x0164
+
+
+class DeleteRename164(DeleteRename):
+    lsx_version = 0x0164
+
+
+class OpenMode164(OpenMode):
+    lsx_version = 0x0164
+
+
+class FilerEntries164(FilerEntries):
+    lsx_version = 0x0164
+
+
 if __name__ == "__main__":
     unittest.main()

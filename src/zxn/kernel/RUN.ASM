@@ -733,6 +733,11 @@ K_HW_RESET_AY:
  LD BC,0006BH           ; zxnDMA: disable
  LD A,083H
  OUT (C),A
+ LD A,0C3H              ; and reset (no prescaler left for the next run: PCM_PLAY sets one)
+ OUT (C),A
+ LD BC,0FFDFH           ; the DAC (PCM) back to 80H, silence
+ LD A,080H
+ OUT (C),A
  XOR A
  OUT (0FEH),A           ; border
  LD BC,0303BH           ; sprites: byte 3 of all 128 is 0 (hidden)

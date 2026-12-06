@@ -28,7 +28,14 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 -B -m un
 - `IDE_BANK`（`M_P3DOS` 経由のページ確保・解放）
 - `RST 08H` ファイル API（`F_OPEN`、`F_CLOSE`、`F_READ`、`F_WRITE`、`F_SEEK`、`F_UNLINK`、`F_RENAME`、`F_MKDIR`、`M_DOSVERSION` 等）。ファイルパスは一時ディレクトリへマッピングする。`C:/SLANGIDE` フォルダが存在しない状態も再現できる（`nx_slangide_folder(0)` を指定するとエラー 17 を返し、`F_MKDIR` で作成可能）
 - `RST 10H`（文字出力を記録）
-- フレーム割り込み（56 万 T ステート周期）
+- フレーム割り込み（56 万 T ステート周期。`nx_frame_length(70000)` で 3.5MHz の 1 フレームにできる）
+- 画面の走査線の位置（NextReg `1EH` の bit 0 が上位、`1FH` が下位）。時刻から求める（1 フレームを 311 ライン、`nx_frame_lines(264)` で 60Hz の 264 ライン）。2 つを読む間にも進むので、下位から上位への繰り上がりも起きる。`INKEY(1)` のキーリピートがフレームを数えるのに使う。
+- 時刻を決めたキー入力（`nx_key_plan(開始, 終了, 文字)`）。ROM のキー読み取り（`KEY_SCAN`・`KEY_TEST`・`KEY_CODE`）の代わりを置き、`KEY_SCAN`（028EH）に入った時刻に押されているキーを返させる（代わりは、走っている途中には書き替えない）。
+- zxnDMA（ポート `6BH`。Next の wiki の DMA の頁に合わせて書いた物）
+  - メモリ間と、I/O ポートとの転送（`SPR_LOAD` のポート `5BH`、DAC のポート `FFDFH`）。連続モードは `ENABLE` でその場で全部送り、プリスケーラが残っていれば 1 バイトごとにその時間を使う。
+  - バーストモードとプリスケーラ（875kHz ÷ プリスケーラ）では、時刻に合わせて 1 バイトずつ送り、その間も CPU は走る。自動の再スタート（WR5）。
+  - 読み出し（`BBH` のマスク、`A7H`、ポート `6BH` の `IN`）。値は読んだその時の物（`A7H` で写しを取らない。読む側には悪い方の仮定）。`nx_dma_step_before_in(n)` で、n 回目の `IN` の前に DMA を 1 バイト進められる。
+  - ポート `xxDFH`（DAC）へ書かれたバイトを、時刻と、DMA と `OUT` のどちらが書いたかと共にすべて記録する（`nx_dac_count`・`nx_dac_value`・`nx_dac_time`・`nx_dac_by_dma`）。音は聞けないので、PCM の試験はこの並びと時刻で見る。
 - Z80N 命令 `PIXELAD`（`ED 94`、`PRT` が使用。サードパーティの Z80 コア本体には手を加えずモデル側で対応）
 
 ### ホスト呼び出し規約の自動検証
@@ -43,7 +50,8 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 -B -m un
 
 - ポート `7FFD` / `1FFD` のラッチ（`7FFD` への書き込みで Next 実機と同様に MMU6 / MMU7 も切り替わる）
 - 指定 PC での割り込み注入と、周期フレーム割り込みの抑止
-- 「n 回目の API 呼び出しを失敗させる」故障注入フック（`nx_fail_hook`）
+- NMOS の Z80 の `LD A,I` の読み違い（割り込みを許していても P/V を 0 と読む）を、次の n 回の `LD A,I` で起こす（`nx_lai_misread`）
+- 「n 回目の API 呼び出しを失敗させる」故障注入フック（`nx_fail_hook`。エラー 6 と CF・半分だけ読み書きする・読んだ中身を変える・`F_READ` が半分だけ読んでからエラー 6 と CF を返す、の 4 通り）
 - 実行アドレスのトレース記録（`nx_trace`）
 - IDE 呼び出し（ゲートが MMU4 にある状態）ではシステム変数やラッチまで厳密に検証し、ユーザープログラムからの呼び出しでは単独 NEX と同じ条件（MMU0〜3）のみ検証する
 
@@ -77,6 +85,8 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 -B -m un
   - `C1` は同一ソースを基準の `slangc` でもコンパイルして `RUN.BIN` として実行し、ランタイムの `PRT` に渡された出力バイト列を 1 文字ずつ比較する（`nx_watch` により `RT_LAUNCH`〜`RT_RETURN` の区間のみ記録）。
 - **言語機能・`#ASM`・`FLOAT`・`#MODULE` テスト**:
   - `tests/test_language.py`（C8〜C12）、`tests/test_asm.py`（A1〜A8）、`tests/test_float.py`（F1〜F10）、`tests/test_module.py`、`tests/test_norom.py`、`tests/test_targets.py`。
+- **Next のランタイム関数のテスト**:
+  - `tests/test_dma.py`（`DMA_COPY`・`DMA_FILL`）、`tests/test_l2draw.py`（Layer 2 に描く関数。3 つの解像度で、ユーザーページ 30〜55 のすべてを Python で書いた Layer 2 の写しと 1 バイトずつ比べる。MMU2 と割り込みの状態の戻し、描く途中で割り込みが入らないこと、`LD A,I` の読み違い）、`tests/test_freadpage.py`（`FREADPAGE`。ユーザーページ 30〜55 のすべてを 1 バイトずつ比べる。ファイルの長さ・`FSEEK`・読みの失敗と途中まで読めてからの失敗・MMU2 と割り込みの戻し・写す間に割り込みが入らないこと・`LD A,I` の読み違い。サンプル `PAGELOAD.SL` の、画像を読み込む場合とファイルが短い・無い場合の表示）、`tests/test_pcm.py`（`PCM_PLAY`・`PCM_LOOP`・`PCM_UPDATE`・`PCM_STOP`。DAC に届いたバイトの並びと時刻で、長さ・ページの境目・速さ（28MHz と 3.5MHz）・繰り返し・止め方・おかしい引数・ほかの関数が DMA を使ったとき・DMA の番地を読む間に DMA が進むとき・MMU2 と割り込みの戻し・`LD A,I` の読み違い・止めたときに DAC を 80H に戻すことを見る。`SPR_LOAD` が DMA をリセットすること。END・BREAK の後に IDE が DMA を止めてリセットし、DAC を 80H に戻すこと。サンプル `PCM.SL` を、ROM のキー読み取りの代わりを置いて動かし、音が DAC に届くこと。サンプルの音が `tools/pcmsynth.py` の出力と同じこと）、`tests/test_inkey.py`（`INKEY`。時刻を決めたキー入力で、`INKEY(1)` が押し続けたキーを 25 フレーム後、その後は 3 フレームごとに返し、離すと止まること・1 回の短い押しで 1 回だけ返すこと（28MHz の 50Hz と、3.5MHz の 60Hz の走査線）。`INKEY(0)` が押し続けたキーを呼ぶたびに待たずに返すこと（`INKEY(1)` のリピートの後も）。キーを離す時刻が ROM の代わりの途中に来ても、代わりが書き替わらないこと）。
 - **エディタ・描画・ファイラー・エクスポート・配布テスト**:
   - `tests/test_editor.py`（E1〜E6、共通部 `tests/editor_common.py`）、`tests/test_draw.py`（8KB 境界・ギャップ・CR LF 分断・EOF・横スクロール・バッファ満杯・`E_NEXTLINE` を Python の参照実装と全セル照合）、`tests/test_filer.py`、`tests/test_data.py`、`tests/test_nex.py`、`tests/test_samples.py`、`tests/test_manual.py`、`tests/test_dist.py`。
 - **X1 版テスト（`tests/x1/`）**:
@@ -86,11 +96,11 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 -B -m un
 
 クロスコンパイラとの出力比較テストは、`$SLANG_HOME/src/SLANGCompiler.CLI/bin/Release/net*/slangc`（複数ある場合は新しい .NET バージョンを自動選択、環境変数 `SLANGC` で上書き可能）を使用する。`slangc` が見つからない場合、比較系テストはスキップされる。
 
-- **現行の基準コミット**: `SLANG-compiler` の `main` `add1bfe`（`slangc 0.29.0`、.NET 10）。
+- **現行の基準コミット**: `SLANG-compiler` の `main` `6505f0f`（`slangc 0.29.0`、.NET 10）。
 - **ビルド方法**:
   ```sh
   git clone https://github.com/h-o-soft/SLANG-compiler
-  git -C SLANG-compiler checkout add1bfe
+  git -C SLANG-compiler checkout 6505f0f
   dotnet build SLANG-compiler -c Release
   export SLANG_HOME=$PWD/SLANG-compiler
   ```

@@ -6,8 +6,11 @@
  *   <BDOS>) in ordinary memory; the model answers or stops only when the PC
  *   reaches those bodies (TPA top), as on the real machine. On LSX-Dodgers
  *   1.62c (0006H) is D706H (D106H with hdd.com) and points at a JP to the
- *   body (DC62H); (0001H) is EE03H, a JP to D709H. The model answers at the
- *   (0006H) address itself and stops at (0006H) + 3 (CSCP).
+ *   body (DC62H); (0001H) is EE03H (CPM_WBOOT, in LSX's work area: 1.62c to
+ *   1.64), a JP to D709H. The model answers at the (0006H) address itself;
+ *   (0001H) is EE03H with a JP to (0006H) + 3, where it stops (CSCP).
+ * - LSX-Dodgers 1.64 (6FH's DE 0164H or later, x1_lsx_version): its folder
+ *   calls as 1.64's source has them (lsx164()).
  * - I/O addresses are 16 bits: B is the high byte for IN r,(C) and OUT (C),r
  *   (the kernel's), A for IN A,(n) and OUT (n),A (slang's lib/x1_ide.asm).
  * - BDOS: the calls the kernel makes, on a temporary folder per drive.
@@ -43,6 +46,17 @@ static int fail_keep_hl;
  * FD's; x1_disk_size makes them a hard disk's (2MB or more). */
 static unsigned disk_clusters = 1000, disk_free = 800;
 static unsigned lsx_bc = 0x011d, lsx_de = 0x0162, lsx_hl = 0;   /* 6FH's answer */
+/* LSX-Dodgers 1.64's folder calls (its LDFILE.ASM, LDOS.ASM; 1.62c and 1.63
+ * have the others): a folder it cannot read, or a cluster in FCB+0EH that is
+ * not a folder's, is an error (A = 0FFH; 1.63 used the root instead: SDIRX0);
+ * 5AH answers 0FFH for a folder that is not there and moves to the root by
+ * "\" right after a COM starts too. */
+static int lsx164(void) {return lsx_de >= 0x0164;}
+/* LSX's work area: a page (EEH on the X1's 1.62c-1.64; F4H on 1.61a and
+ * 1.61b), the page of (0001H), the I register's; the places in it are the
+ * same in every version (x1_lsx_page) */
+static unsigned lsx_page = 0xee;
+#define LW(offset) (lsx_page << 8 | (offset))
 /* Lookups that search the root (LSX does when it cannot read the current
  * folder's first sector): per function, the nth call and the
  * times after it. */
@@ -332,18 +346,18 @@ static void sub_take(void) {
 static unsigned short de(void) {return cpu.d << 8 | cpu.e;}
 static void put(char c) {if (console_len < sizeof(console) - 1) {console[console_len++] = c; console[console_len] = 0;}}
 
-/* LSX's text cursor (_TXADR at EE8EH, an offset in the text VRAM) as its
+/* LSX's text cursor (_TXADR at +8EH, an offset in the text VRAM) as its
  * console output moves it: CR to the row's start, LF a row down, scrolling
  * at the bottom. The x1 runtime prints its own characters there and leaves
  * the new line to BDOS 06H (CTRL0D); other characters are not drawn here.
- * The row's width is R1 of LSX's CRTC table (EEB1H), 25 rows. */
+ * The row's width is R1 of LSX's CRTC table (+B1H), 25 rows. */
 static void lsx_cursor(unsigned char c) {
-    unsigned width = ram[0xeeb1], at = ram[0xee8e] | ram[0xee8f] << 8;
+    unsigned width = ram[LW(0xb1)], at = ram[LW(0x8e)] | ram[LW(0x8f)] << 8;
     if (c == 12 && width && width <= 80) {     /* 0CH: its rows blank, colour 07H,
                                                   the cursor at 000H (CSCP) */
-        unsigned rows = ram[0xee97] == 25 ? 25 : 24;
+        unsigned rows = ram[LW(0x97)] == 25 ? 25 : 24;
         memset(tvram, ' ', width * rows); memset(avram, 7, width * rows);
-        ram[0xee8e] = ram[0xee8f] = 0;
+        ram[LW(0x8e)] = ram[LW(0x8f)] = 0;
         return;
     }
     if (width == 0 || width > 80 || (c != 13 && c != 10)) return;
@@ -354,7 +368,7 @@ static void lsx_cursor(unsigned char c) {
         memmove(avram, avram + width, width * 24); memset(avram + width * 24, 7, width);
         at -= width;
     }
-    ram[0xee8e] = at & 0xff; ram[0xee8f] = at >> 8;
+    ram[LW(0x8e)] = at & 0xff; ram[LW(0x8f)] = at >> 8;
 }
 
 /* ---- disks: drives A:-D: are folders under disk_root (A, B, C, D) ------ */
@@ -510,16 +524,16 @@ static void chdir_bdos(void) {
     if (drive == 4) {cpu.a = 0; return;}       /* E: (the RAM disk): its root only */
     if (*p == '\\') {parts[0] = 0; p++;} else snprintf(parts, sizeof(parts), "%s", cwd[drive]);
     int root_only = !*p || !strcmp(p, ".");
-    if (root_only && !root_ok) {cpu.a = 0xff; return;}
+    if (root_only && !root_ok && !lsx164()) {cpu.a = 0xff; return;}
     char *tok = strtok(p, "\\");
     while (tok) {
         if (!strcmp(tok, "..")) {char *slash = strrchr(parts, '/'); if (slash) *slash = 0; else parts[0] = 0;}
         else if (strcmp(tok, ".")) {
             char dir[1024], host[256];
             snprintf(dir, sizeof(dir), "%s/%c%s%s", disk_root, 'A' + drive, parts[0] ? "/" : "", parts);
-            if (!find_entry(dir, tok, host, sizeof(host))) {cpu.a = 0; return;}
+            if (!find_entry(dir, tok, host, sizeof(host))) {cpu.a = lsx164() ? 0xff : 0; return;}
             snprintf(dir + strlen(dir), sizeof(dir) - strlen(dir), "/%s", host);
-            if (!is_dir(dir)) {cpu.a = 0; return;}
+            if (!is_dir(dir)) {cpu.a = lsx164() ? 0xff : 0; return;}
             size_t len = strlen(parts);
             snprintf(parts + len, sizeof(parts) - len, "%s%s", len ? "/" : "", host);
             root_ok = 1;
@@ -527,7 +541,7 @@ static void chdir_bdos(void) {
         tok = strtok(NULL, "\\");
     }
     snprintf(cwd[drive], sizeof(cwd[drive]), "%s", parts);
-    cpu.a = root_only && !parts[0] ? 0xff : 0;
+    cpu.a = root_only && !parts[0] && !lsx164() ? 0xff : 0;
 }
 
 /* ---- E: LSX's RAM disk in the EMM (CSCP, LSX-Dodgers 1.62c):
@@ -761,10 +775,10 @@ static void return_bdos(void) {
     cpu.sp += 2; cpu.pc = ret;
 }
 
-/* LSX's _DBDRV (EEA5H in 1.62c; slang, from its source): 0FFH after 5FH and
+/* LSX's _DBDRV (+A5H: EEA5H in 1.62c; slang, from its source): 0FFH after 5FH and
  * after a read error, the drive (0 = A:) once a sector of it was read. */
-#define LSX_DBDRV 0xeea5
-static int dbdrv_on = 1;              /* 0: an LSX that keeps it elsewhere (EEA5H is not touched) */
+#define LSX_DBDRV LW(0xa5)
+static int dbdrv_on = 1;              /* 0: an LSX that keeps it elsewhere (+A5H is not touched) */
 static int reads_disk(unsigned function) {
     return function == 0x0f || function == 0x11 || function == 0x12 || function == 0x13
         || function == 0x16 || function == 0x26 || function == 0x27;
@@ -816,11 +830,23 @@ static void bdos(void) {
             if (n - 1) {
                 char top[1100];
                 snprintf(top, sizeof(top), "%s/%c", disk_root, 'A' + drive_used);
-                if (!cluster_dir(drive_used, top, "", n - 1, target, sizeof(target), 0)) target[0] = 0;
+                if (!cluster_dir(drive_used, top, "", n - 1, target, sizeof(target), 0)) {
+                    if (lsx164()) {         /* read, not a folder's: RDDERR (the sector was read) */
+                        if (dbdrv_on) ram[LSX_DBDRV] = drive_used & 0xff;
+                        cpu.a = 0xff; set_hl(0x00ff); return_bdos(); return;
+                    }
+                    target[0] = 0;
+                }
             }
         }
         if (fb_times[function] && ++fb_count[function] >= fb_nth[function]
-                && fb_count[function] < fb_nth[function] + fb_times[function]) {use = 1; target[0] = 0;}
+                && fb_count[function] < fb_nth[function] + fb_times[function]) {
+            if (lsx164()) {                /* the folder not read: a read error, not the root */
+                if (dbdrv_on) ram[LSX_DBDRV] = 0xff;
+                cpu.a = 0xff; set_hl(0x00ff); return_bdos(); return;
+            }
+            use = 1; target[0] = 0;
+        }
         if (use) {
             snprintf(kept_cwd, sizeof(kept_cwd), "%s", cwd[drive_used]);
             snprintf(cwd[drive_used], sizeof(cwd[0]), "%s", target);
@@ -922,8 +948,29 @@ static void bdos(void) {
             break;
         }
         drive_dir(drive, dir, sizeof(dir));
+        /* LSX's NAME (LDFILE.ASM) looks for the new name with FCB+16 as an FCB
+         * of its own: in the folder its +14-15 (FCB+30-31) names, as FCB+0EH
+         * does (0: LSX's current folder), not in the old name's folder. The
+         * entry is renamed where it is. */
+        char newdir[1100];
+        unsigned n2 = ram[(de() + 30) & 0xffff] | ram[(de() + 31) & 0xffff] << 8;
+        const char *current = swapped ? kept_cwd : cwd[drive];
+        if (n2 && n2 - 1 < 0xff2) {
+            char sub[512] = "", top[1100];
+            snprintf(top, sizeof(top), "%s/%c", disk_root, 'A' + drive);
+            if (n2 - 1 && !cluster_dir(drive, top, "", n2 - 1, sub, sizeof(sub), 0)) {
+                if (lsx164()) {cpu.a = 0xff; break;}        /* (RDDERR; before 1.64 the root) */
+                sub[0] = 0;
+            }
+            snprintf(newdir, sizeof(newdir), "%s%s%s", top, sub[0] ? "/" : "", sub);
+        } else
+            snprintf(newdir, sizeof(newdir), "%s/%c%s%s", disk_root, 'A' + drive, current[0] ? "/" : "", current);
         if (strchr(oldname, '?') || strchr(newname, '?') || (file_size(path) < 0 && !is_dir(path))
-                || find_entry(dir, newname, host, sizeof(host))) {cpu.a = 0xff; break;}
+                || find_entry(newdir, newname, host, sizeof(host))) {cpu.a = 0xff; break;}
+        if (find_entry(dir, newname, host, sizeof(host))) {     /* LSX would make a second entry of that name */
+            fprintf(stderr, "x1machine: 17H to %s, which its folder has (FCB+30 names another)\n", newname);
+            violation = 17; cpu.a = 0xff; break;
+        }
         snprintf(newpath, sizeof(newpath), "%s/%s", dir, newname);
         cpu.a = rename(path, newpath) ? 0xff : 0;
         break;
@@ -1067,8 +1114,9 @@ int x1_init(unsigned tpa_top, int iff) {
     memset(ram, 0, sizeof(ram));
     z80_init(&cpu);
     cpu.read_byte = rd; cpu.write_byte = wr; cpu.port_in = pin; cpu.port_out = pout;
-    bdos_body = tpa_top & 0xffff; wboot_body = (tpa_top + 3) & 0xffff;
-    ram[0] = 0xc3; ram[1] = wboot_body & 255; ram[2] = wboot_body >> 8;
+    bdos_body = tpa_top & 0xffff; wboot_body = (tpa_top + 3) & 0xffff; lsx_page = 0xee;
+    ram[0] = 0xc3; ram[1] = 0x03; ram[2] = 0xee;     /* CPM_WBOOT, a JP to the body */
+    ram[0xee03] = 0xc3; ram[0xee04] = wboot_body & 255; ram[0xee05] = wboot_body >> 8;
     ram[5] = 0xc3; ram[6] = bdos_body & 255; ram[7] = bdos_body >> 8;
     ram[bdos_body] = 0xc9; ram[wboot_body] = 0x76;   /* never run: the model takes them */
     ram[LSX_DBDRV] = 0xff; dbdrv_on = 1;
@@ -1215,7 +1263,7 @@ int x1_run(unsigned steps) {
             unsigned char flags = pin_at(0x1900), ascii = pin_at(0x1900);   /* flags, the ASCII; */
             int down = !(flags & 0x40) && ascii;                             /* a key down to the */
             if (down && typeahead_n < sizeof(typeahead)) typeahead[typeahead_n++] = ascii;   /* type- */
-            ram[0xee92] = down ? ascii : 0;                                  /* ahead and EE92H; */
+            ram[LW(0x92)] = down ? ascii : 0;                                /* ahead and +92H; */
             cpu.pc = ram[cpu.sp] | ram[(cpu.sp + 1) & 0xffff] << 8; cpu.sp += 2;   /* EI, RETI */
             cpu.iff1 = cpu.iff2 = 1;
             continue;
@@ -1299,8 +1347,8 @@ void x1_set_iff(int on) {cpu.iff1 = cpu.iff2 = on ? 1 : 0; cpu.iff_delay = 0;}
  * what they did. */
 void x1_turbo(unsigned ctc, unsigned dma, unsigned loadboth, unsigned exact) {
     ctc_at = ctc; dma_mode = dma; dma_loadboth = loadboth; dma_exact = exact;
-    ram[0xee8c] = ctc & 255; ram[0xee8d] = ctc >> 8;
-    if (ctc) {ram[0xeec0] = 0x79; ram[0xeec1] = 0xdf;}      /* LSX's handler of its CTC's entries */
+    ram[LW(0x8c)] = ctc & 255; ram[LW(0x8d)] = ctc >> 8;
+    if (ctc) {ram[LW(0xc0)] = 0x79; ram[LW(0xc1)] = 0xdf;}      /* LSX's handler of its CTC's entries */
 }
 unsigned x1_ctc0(unsigned what) {
     switch (what) {case 0: return ctc0_on; case 1: return ctc0_ius; case 2: return ctc0_ints;
@@ -1323,6 +1371,23 @@ void x1_bdos_root_fallback(unsigned function, unsigned nth, unsigned times) {
     function &= 255; fb_nth[function] = nth; fb_times[function] = times; fb_count[function] = 0;
 }
 void x1_lsx_version(unsigned bc, unsigned de, unsigned hl) {lsx_bc = bc; lsx_de = de; lsx_hl = hl;}
+/* (0001H)'s page: LSX's work area elsewhere (another LSX): the JP to the body
+ * at page * 256 + 3 then */
+/* (After x1_init and x1_turbo) LSX's whole work area on another page: its
+ * contents moved there (the old page 0), (0001H) and I with it */
+void x1_lsx_page(unsigned page) {
+    page &= 255;
+    if (page == lsx_page) return;
+    memmove(ram + (page << 8), ram + (lsx_page << 8), 256);
+    memset(ram + (lsx_page << 8), 0, 256);
+    lsx_page = page; ram[1] = 3; ram[2] = page; cpu.i = page;
+}
+unsigned x1_lsx_work(void) {return lsx_page << 8;}
+void x1_wboot_page(unsigned page) {
+    unsigned at = (page & 255) << 8 | 3;
+    ram[1] = 3; ram[2] = page & 255;
+    ram[at] = 0xc3; ram[at + 1] = wboot_body & 255; ram[at + 2] = wboot_body >> 8;
+}
 void x1_disk_size(unsigned clusters, unsigned free_) {disk_clusters = clusters; disk_free = free_;}
 void x1_bdos_fail_keep_hl(int on) {fail_keep_hl = on;}
 void x1_bdos_fail_a(unsigned a) {fail_a = a & 255;}

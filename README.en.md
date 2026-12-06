@@ -4,6 +4,8 @@
 
 日本語: [README.md](README.md)
 
+Download: [latest release ZIPs (GitHub Releases)](https://github.com/h-o-soft/slangide/releases/latest)
+
 ![SLANG IDE editor (Next version): HELLO.SL open just after exporting a NEX file with EXTEND W](manual/images/editor.png)
 
 ## Overview
@@ -22,27 +24,27 @@ Programs are written in **SLANG**, a structured language originally created for 
 | Platform | OS / Environment | Output | Distribution | Manual |
 |---|---|---|---|---|
 | ZX Spectrum Next | NextZXOS | NEX | `SLANGIDE-<version>.zip` | [manual/README.en.md](manual/README.en.md) |
-| X1 (X1turbo) | LSX-Dodgers 1.63 / 1.62c | COM | `SLANGIDE-X1-<version>.zip` | [manual-x1/README.md](manual-x1/README.md) |
+| X1 (X1turbo) | LSX-Dodgers 1.62c or later | COM | `SLANGIDE-X1-<version>.zip` | [manual-x1/README.md](manual-x1/README.md) |
 
 The editor, compiler, filer, and SLANG language are shared across both platforms. Platform-specific details are documented in each manual. Key differences:
 
 - **Command keys**: `EXTEND` + letter on the Next (e.g., `EXTEND R` to run); `ESC` + letter on the X1 (e.g., `ESC R` to run).
 - **Requirements**:
   - Next: ZX Spectrum Next (core 3.1.10 or later, NextZXOS 2.08 or later) and a writable SD card.
-  - X1: X1turbo, LSX-Dodgers 1.63 or 1.62c, and either 512 KB EMM or a hard disk.
-- **Libraries**: The Next edition provides built-in functions for Next hardware (sprites, tilemap, Layer 2, AY sound, etc.); the X1 edition includes functions and `.LIB` libraries for X1 text, PCG, graphics, and sound.
+  - X1: X1turbo, LSX-Dodgers 1.62c or later (the package ships 1.64), and either 512 KB EMM or a hard disk (also with a smaller EMM, such as 320 KB).
+- **Libraries**: The Next edition provides built-in functions for Next hardware (sprites, tilemap, Layer 2, AY sound, PCM sound, DMA, etc.); the X1 edition includes functions and `.LIB` libraries for X1 text, PCG, graphics, and sound.
 - **Manuals**: The Next manual is available in Japanese and English; the X1 manual is currently in Japanese only.
 
 ## X1 Edition and LSX-Dodgers
 
-- The X1 edition **supports LSX-Dodgers 1.63 and 1.62c only**, as it relies on fixed internal addresses and behaviour shared by those two versions.
-- On startup, the IDE checks the LSX-Dodgers version. If it is not 1.62 or 1.63 for the X1, it prints `SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.` and returns cleanly to LSX-Dodgers without changing anything.
-  - LSX-Dodgers only reports its version up to `1.62` or `1.63`, so the IDE cannot distinguish `1.62c` from other `1.62` builds. If using 1.62, make sure it is 1.62c.
+- The X1 edition **supports LSX-Dodgers 1.62c or later**. It relies on fixed internal addresses and behaviour of LSX-Dodgers, which have been confirmed to be the same in 1.62c, 1.63, and 1.64.
+- On startup, the IDE checks the LSX-Dodgers version and where its internal work area is. If it is not 1.62 or later for the X1, or the work area is elsewhere, it prints `SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.` and returns cleanly to LSX-Dodgers without changing anything.
+  - LSX-Dodgers reports its version only as `1.62`, `1.63` and so on, so the IDE cannot distinguish `1.62c` from other `1.62` builds. If using 1.62, make sure it is 1.62c.
 - The X1 distribution ZIP contains three formats:
-  - **VHD** (`SLANGIDE.VHD`): a bootable LSX-Dodgers 1.63 hard disk image containing the IDE, all samples, and all libraries.
-  - **D88** (`SLANGIDE.D88`): a bootable LSX-Dodgers 1.63 floppy image (2D) containing the IDE, libraries, and a subset of samples.
-  - **Standalone files** (`SLANGIDE` folder): files to copy onto your own LSX-Dodgers 1.63 disk (on 1.62c, expanding a directory can trigger an LSX-Dodgers bug; use the VHD or D88 image instead).
-- The LSX-Dodgers bundled in the VHD and D88 images is version 1.63 from [tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) (MIT License).
+  - **VHD** (`SLANGIDE.VHD`): a bootable LSX-Dodgers 1.64 hard disk image containing the IDE, all samples, and all libraries.
+  - **D88** (`SLANGIDE.D88`): a bootable LSX-Dodgers 1.64 floppy image (2D) containing the IDE, libraries, and a subset of samples.
+  - **Standalone files** (`SLANGIDE` folder): files to copy onto your own LSX-Dodgers disk, 1.63 or later (on 1.62c, expanding a directory can trigger an LSX-Dodgers bug; use the VHD or D88 image instead).
+- The LSX-Dodgers bundled in the VHD and D88 images is version 1.64 from [tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) (MIT License).
 
 ## Licence
 
@@ -53,7 +55,7 @@ The editor, compiler, filer, and SLANG language are shared across both platforms
 ## Contact and Downloads
 
 - Please report bugs and ask questions on GitHub Issues.
-- The latest distribution ZIPs are available on GitHub Releases (separate packages for Next and X1).
+- The latest distribution ZIPs are available on [GitHub Releases](https://github.com/h-o-soft/slangide/releases/latest) (separate packages for Next and X1).
 - Changelog: [dist/CHANGES.md](dist/CHANGES.md)
 - Repository: https://github.com/h-o-soft/slangide
 - Building and testing (for developers): [docs/development.md](docs/development.md)

@@ -57,7 +57,7 @@ def piece(library, name):
 class L1WholeLibrary(unittest.TestCase):
     def test_every_fragment_is_packed(self):
         library, slb = full()
-        self.assertEqual(len(library.fragments), 225)                  # PRINT scrolling, line input: + ZXN_SCROLL, ZXN_PUTATR, ZXN_GETLINE; + SPR_UPDATE, SPR_STATUS, MOUSE, CLS, BORDER; #MODULE: + ZXN_MODULE; NEX: + SLANGINIT__NEX, STOP__NEX, __IYCHK__NEX; __NOROM: + PRT__NOROM, GETC__NOROM, ZXN_NOROM_ISR, ZXN_FONT, ZXN_KEYMAP; __LOWRAM: + the IDE's SLANGINIT__LOWRAM, slang's ZXN_LOWRAM_RST8, SLANGINIT__NEX__LOWRAM, __LOWRAMON, __START, __NEXSTART
+        self.assertEqual(len(library.fragments), 249)                  # INKEY(1)'s key repeat: + ZXN_FRAMETICK; PCM: + PCM_CORE, PCM_PLAY, PCM_LOOP, PCM_UPDATE, PCM_STOP; + FREADPAGE; Layer 2 drawing: + L2WORK, L2_BEGIN, L2_END, L2_ADDR, L2_PUT, L2_ARGS, L2_RECT, L2_CLS, L2_PSET, L2_POINT, L2_BFILL, L2_BOX, L2_LINE, L2_DRAWBANK; DMA: + DMA_COPY, DMA_FILL, ZXN_DMAGO; PRINT scrolling, line input: + ZXN_SCROLL, ZXN_PUTATR, ZXN_GETLINE; + SPR_UPDATE, SPR_STATUS, MOUSE, CLS, BORDER; #MODULE: + ZXN_MODULE; NEX: + SLANGINIT__NEX, STOP__NEX, __IYCHK__NEX; __NOROM: + PRT__NOROM, GETC__NOROM, ZXN_NOROM_ISR, ZXN_FONT, ZXN_KEYMAP; __LOWRAM: + the IDE's SLANGINIT__LOWRAM, slang's ZXN_LOWRAM_RST8, SLANGINIT__NEX__LOWRAM, __LOWRAMON, __START, __NEXSTART
         self.assertEqual(slb.npieces, len(library.pieces))
         in_blocks = [f for b in library.blocks for f in b.fragments]
         self.assertCountEqual(in_blocks, library.fragments)
@@ -103,17 +103,20 @@ class L1WholeLibrary(unittest.TestCase):
 class RuntimeRevision(unittest.TestCase):
     def test_older_runtime_stops_the_build(self):
         # the configured runtime has what the samples need; a runtime without
-        # one of them (as before SLANG-compiler da649ac) is refused
+        # one of them (as before SLANG-compiler da649ac, 07d3d78 for
+        # DMA_COPY, or 6505f0f for INKEY(1)'s key repeat) is refused, naming the commit
         runtime = libpack.runtime_dir()
         build.check_zxn_runtime(runtime)
-        for file, name in build.ZXN_RUNTIME_NEEDS.items():
+        self.assertIn(("libzxn_base.asm", "DMA_COPY", "07d3d78"), build.ZXN_RUNTIME_NEEDS)
+        self.assertIn(("libzxn_input.asm", "ZXN_FRAMETICK", "6505f0f"), build.ZXN_RUNTIME_NEEDS)
+        for file, name, commit in build.ZXN_RUNTIME_NEEDS:
             with self.subTest(name=name), tempfile.TemporaryDirectory(prefix="runtime-") as temp:
-                for other in build.ZXN_RUNTIME_NEEDS:
+                for other in {f for f, _, _ in build.ZXN_RUNTIME_NEEDS}:
                     shutil.copy(runtime / other, temp)
                 path = Path(temp) / file
                 path.write_text(path.read_text(encoding="utf-8").replace(f"; @name {name}\n", "; @name OLD\n"),
                                 encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, f"no {name}: the runtime is older"):
+                with self.assertRaisesRegex(ValueError, f"no {name}: the runtime is older than SLANG-compiler {commit}"):
                     build.check_zxn_runtime(temp)
 
 
@@ -157,19 +160,20 @@ class RuntimeRevision(unittest.TestCase):
                     build.build_x1("no-assembler", out, runtime=copy)
                 self.assertFalse(out.exists())
 
-    def test_x1_runtime_before_the_getky_fix_stops_the_build(self):
-        # INKEY(0)'s first call keeps the read of the key held on LSX-Dodgers
-        # 1.63 as on 1.62c (SLANG-compiler d0dd95c: its version's low byte
-        # AND 0FEH before CP 62H). A runtime without it (1.63: a key held
-        # comes once) is refused by the X1 build before anything is written
+    def test_x1_runtime_before_lsxwork_stops_the_build(self):
+        # INKEY(0)'s first call keeps the read of the key held at LSXWORK+92H
+        # on every LSX-Dodgers (SLANG-compiler 7ca81a4: LSXWORK's high byte
+        # into the patched LD A,(nn)). A runtime without it (the read kept
+        # for 1.62c and 1.63 only, at EE92H; and no LSXWORK for the IDE's
+        # SLANGINIT to put) is refused by the X1 build before anything is written
         runtime = libpack.runtime_dir()
         build.check_x1_runtime(runtime)
         text = (runtime / "liblsx_base.asm").read_text(encoding="utf-8")
-        found = list(re.finditer(r"^[ \t]*AND[ \t]+\$FE[ \t]*(?:;[^\n]*)?\n(?=[ \t]*CP[ \t]+\$62\b)", text, re.M | re.I))
+        found = list(re.finditer(r"^[ \t]*LD[ \t]+A[ \t]*,[ \t]*\(LSXWORK\+1\)[ \t]*(?:;[^\n]*)?\n", text, re.M | re.I))
         self.assertEqual(len(found), 1)
         cases = {   # name: (liblsx_base.asm, refused)
-            "old": (text.replace(found[0].group(0), "", 1), True),
-            "spaces": (text.replace(found[0].group(0), "  and  $fe\n", 1), False),
+            "old": (text.replace(found[0].group(0), "LD A,$EE\n", 1), True),
+            "spaces": (text.replace(found[0].group(0), "  ld  a , ( lsxwork+1 )\n", 1), False),
             "in an #if not taken": (text.replace(found[0].group(0), "#if exists NO_SUCH_NAME_X1\n"
                                                  + found[0].group(0) + "#endif\n", 1), True),
         }
@@ -182,7 +186,42 @@ class RuntimeRevision(unittest.TestCase):
                     build.check_x1_runtime(copy)
                     continue
                 out = Path(temp) / "out"
-                with self.assertRaisesRegex(ValueError, "INKEY\\(0\\) reads a key held on LSX-Dodgers 1.62c only"):
+                with self.assertRaisesRegex(ValueError, "INKEY\\(0\\) does not read a key held through LSXWORK"
+                                            ".*older than SLANG-compiler 7ca81a4"):
+                    build.build_x1("no-assembler", out, runtime=copy)
+                self.assertFalse(out.exists())
+
+    def test_x1_runtime_reading_0001h_stops_the_build(self):
+        # While a program runs in the IDE, (0001H) is the IDE's gate: only the
+        # pieces the IDE replaces (SLANGINIT, sGETL: lib/x1_ide.asm) may read
+        # it. A piece the IDE takes as it is that reads it (to find LSX's work
+        # area again, as WIDTH did before SLANG-compiler 7ca81a4) is refused
+        runtime = libpack.runtime_dir()
+        build.check_x1_runtime(runtime)
+        print_asm = (runtime / "libx1_print.asm").read_text(encoding="utf-8")
+        reads = list(re.finditer(r"^LD\s+HL\s*,\s*\(LSXWORK\)[^\n]*\n(?=LD\s+L\s*,\s*\$B0)", print_asm, re.M | re.I))
+        self.assertEqual(len(reads), 1)                 # (WIDTH's, for LSX's CRTC table)
+        cases = {   # name: (file, its text, refused)
+            "WIDTH": ("libx1_print.asm", print_asm.replace(reads[0].group(0), "LD HL,($0001)\n", 1), True),
+            "spaces, 0001H": ("libx1_print.asm", print_asm.replace(reads[0].group(0), "  ld  hl , ( 0001h )\n", 1),
+                              True),
+            "a write": ("libx1_print.asm", print_asm.replace(reads[0].group(0), "LD ($0001),HL\nLD HL,(LSXWORK)\n", 1),
+                        False),
+            "0010H": ("libx1_print.asm", print_asm.replace(reads[0].group(0), "LD HL,($0010)\nLD HL,(LSXWORK)\n", 1),
+                      False),
+            "in an #if not taken": ("libx1_print.asm", print_asm.replace(
+                reads[0].group(0), "#if exists NO_SUCH_NAME_X1\nLD HL,($0001)\n#endif\n" + reads[0].group(0), 1), False),
+        }
+        for case, (file, body, refused) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="runtime-") as temp:
+                copy = Path(temp) / "runtime"
+                shutil.copytree(runtime, copy)
+                (copy / file).write_text(body, encoding="utf-8")
+                if not refused:
+                    build.check_x1_runtime(copy)
+                    continue
+                out = Path(temp) / "out"
+                with self.assertRaisesRegex(ValueError, "libx1_print.asm: WIDTH reads 0001H, which is the IDE's gate"):
                     build.build_x1("no-assembler", out, runtime=copy)
                 self.assertFalse(out.exists())
 
@@ -1157,8 +1196,9 @@ class EnvX1(unittest.TestCase):
             self.assertIn(name, names)
         for name in ("SLANGINIT", "STOP", "FOPEN", "FCLOSE", "FREAD", "FWRITE", "FSEEK", "FGETC",
                      "FPUTC", "FDELETE", "FRENAME", "FFIRST", "FNEXT", "INKEY", "VSYNC", "PRT",
-                     "PCHR", "CRDISP", "WIDTH", "SGETL"):
+                     "PCHR", "CRDISP", "SGETL"):
             self.assertIn(name + "__ORIG", names)
+        self.assertNotIn("WIDTH__ORIG", names)          # (the runtime's own, from LSXWORK: SLANG-compiler 7ca81a4)
 
     def test_a_stand_alone_link_has_no_ides_piece(self):
         # each replaced X is read as X__ORIG (bit 4) wherever the runtime
@@ -1168,7 +1208,7 @@ class EnvX1(unittest.TestCase):
         jp_return = bytes([0xC3, lay["RT_RETURN"] & 0xFF, lay["RT_RETURN"] >> 8])
         replaced = {"SLANGINIT", "STOP", "__IYCHK", "FOPEN", "FCLOSE", "FREAD", "FWRITE", "FSEEK", "FGETC",
                     "FPUTC", "FDELETE", "FRENAME", "FFIRST", "FNEXT", "INKEY", "VSYNC", "PRT", "PCHR",
-                    "CRDISP", "WIDTH", "SGETL"}
+                    "CRDISP", "SGETL"}
         index = {n.upper(): self.slb.lookup(n)[0] for n in self.slb.names()}
         pairs = {(x, v) for x, v, bit in self.slb.variants if bit == 4}
         self.assertEqual(pairs, {(index[n], index[n + "__ORIG"]) for n in replaced})

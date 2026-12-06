@@ -6,3 +6,5 @@ samples-x1/*.AKM binary
 samples-x1/*.AKX binary
 samples-x1/ARKOS.TXT -text
 samples/ARKOS.TXT -text
+# PCM.SL's sounds (samples/): raw 8-bit samples, never converted
+samples/*.PCM binary

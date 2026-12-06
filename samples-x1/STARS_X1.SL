@@ -16,6 +16,13 @@ CONST STARPCG = [
     $00, $00, $00
     ];
 
+// A blank PCG pattern (24 bytes of 0: WORK is cleared at start). The PCG's
+// contents are undefined at power-on on a real X1 (emulators show them
+// black), so every character shown with the PCG attribute is defined here,
+// the blank too. Row 0 has no PCG attribute: the count there is plain text,
+// and the stars stay on rows 1 to 23.
+ARRAY BYTE BLANK[23];
+
 VAR CNT;
 VAR I,J,IDX;
 VAR KEY;
@@ -40,8 +47,10 @@ BEGIN
 
     // SET * PCG
     PCGDEF(42,STARPCG);
-    // SET PCG & COLOR 7(ALL)
-    TATR_FILL(0,0,80,24,$27);
+    // the blank is shown with the PCG attribute too
+    PCGDEF(' ',BLANK);
+    // SET PCG & COLOR 7(ALL) from row 1 (row 0 shows the count as text)
+    TATR_FILL(0,1,80,24,$27);
 
     INITSTARS();
 
@@ -53,7 +62,7 @@ BEGIN
         IF KEY=='A' && CNT>1 THEN CNT--;
         IF KEY=='D' && CNT<NUM-1 THEN CNT++;
         LOCATE(0,0);
-        PRINT(%(CNT));
+        PRINT(%(CNT),"  ");
 
         FOR I=0 TO CNT-1
         {
@@ -67,7 +76,7 @@ BEGIN
             IF (HIGH STARS[IDX] <= 0) || (HIGH STARS[IDX] >= WD-1) THEN {
                 STARS[IDX+2] = -STARS[IDX+2];
             }
-            IF (HIGH STARS[IDX+1] <= 0) || (HIGH STARS[IDX+1] >= 23) THEN {
+            IF (HIGH STARS[IDX+1] <= 1) || (HIGH STARS[IDX+1] >= 23) THEN {
                 STARS[IDX+3] = -STARS[IDX+3];
             }
         }
@@ -82,7 +91,7 @@ BEGIN
     {
         IDX=I*4;
         STARS[IDX]     = (1+RND(WD-3)) << 8;
-        STARS[IDX+1]   = (1+RND(21)) << 8;
+        STARS[IDX+1]   = (2+RND(20)) << 8;
         J = 128 + RND(128);
         IF RND(1)==0 THEN J=-J;
         STARS[IDX+2] = J;

@@ -11,7 +11,7 @@ SLANG IDE（MIT License、Copyright (c) 2026 OGINO Hiroshi、全文は `LICENSE.
 | サンプル（`SLANGIDE/` 配下の `.SL`） | `SLANGIDE/` | SLANG-compiler のサンプルを複製してコメントを英語化したもの（`SAMPLES.md`）。`LINE.SL`・`MUSIC.SL` は本 IDE 向けに OGINO Hiroshi が作成したもの | MIT | `LICENSE-SLANG.txt`（`LINE.SL`・`MUSIC.SL` は `LICENSE.txt`） |
 | サンプル用楽曲・効果音データ（`BGM.AKM`、`SE.AKX`） | `SLANGIDE/` | SLANG-compiler のサンプルから複製したもの | MIT | `LICENSE-SLANG.txt` |
 | Arkos Tracker プレイヤー（`PSGAKM.BIN`） | `SLANGIDE/` | Arkos Tracker の AKM プレイヤー（SLANG-compiler の X1 用プレイヤー）を本配布向けに `8000H` 基準でビルドしたもの。Copyright (c) 2016-2025 Julien Névo | MIT | `SLANGIDE/ARKOS.TXT` |
-| LSX-Dodgers 1.63 | `SLANGIDE.D88`・`SLANGIDE.VHD` 内部（ブート部およびシステムファイル） | LSX-Dodgers（https://github.com/tablacus/LSX-Dodgers）の X1 用システムディスク `ldsys.d88`（`ldsys_163.zip`）。Copyright (c) 1995 Gaku | MIT | `LICENSE-LSX-Dodgers.txt` |
+| LSX-Dodgers 1.64 | `SLANGIDE.D88`・`SLANGIDE.VHD` 内部（ブート部およびシステムファイル） | LSX-Dodgers（https://github.com/tablacus/LSX-Dodgers）の X1 用システムディスク `ldsys.d88`（`ldsys_164.zip`）。Copyright (c) 1995 Gaku | MIT | `LICENSE-LSX-Dodgers.txt` |
 | LD-hdd ブートローダ | `SLANGIDE.VHD` の先頭（HDD から LSX-Dodgers を起動する領域） | LD-hdd（https://github.com/ho-ogino/LD-hdd）の `ldhdd.py` により生成されたもの。Copyright (c) 2022 ho-ogino | MIT | `LICENSE-LD-hdd.txt` |
 
 `LICENSE-SLANG.txt` および `LICENSE-APACHE-2.0.txt` は SLANG-compiler から、`LICENSE-GRAPH_LIB.txt`・`LICENSE-LSX-Dodgers.txt`・`LICENSE-LD-hdd.txt` は各出典リポジトリの LICENSE からそのまま複製して収録しています。

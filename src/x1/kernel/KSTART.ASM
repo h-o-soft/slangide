@@ -23,7 +23,7 @@ K_COLD_DI:
  LD (K_IREG),A
  XOR A
  LD (K_STAGE),A
- CALL KS_LSXVER                 ; (LSX-Dodgers 1.62 or 1.63 for the X1: else back)
+ CALL KS_LSXVER                 ; (LSX-Dodgers 1.62c or later for the X1: else back)
  LD HL,K_WBOOT                  ; LSX's warm boot from now: LSX's state back
  LD (00001H),HL                 ;  first
  CALL K_KEYSOFF                 ; the sub CPU's key interrupt off
@@ -57,6 +57,7 @@ K_COLD_DI:
  OR A                           ;  fill the files', the files kept from now
  CALL NZ,KS_HDAFTER
  CALL KS_LIBBGONE               ; (the built libraries' pages this DAT has not)
+ CALL KS_NOMAP                  ; (no map until this start's compile)
  LD A,COMP_EDITOR               ; the editor (a DAT without it: the demo, as
  LD B,0                         ;  the tests' DATs)
  JP K_RUNCOMP
@@ -79,20 +80,12 @@ EM_SETUP:
  OR L
  JP Z,HD_SETUP                  ; no EMM: a hard disk's files
  LD E,5                         ; E: holds a RAM disk: the pages in a file on it
- LD C,01BH
- CALL K_BDOSCALL
+ LD C,01BH                      ;  (no room on it, and the EMM too small even as
+ CALL K_BDOSCALL                ;  it is: SW_SETUP goes to EM_SETUP_SMALL)
  CP 0FFH
  JP NZ,SW_SETUP
- CALL EM_PT_RAW                 ; enough for every page?
- LD HL,(EM_SIZE)
- LD DE,(EM_RAWEND)
- LD A,(EM_SIZE+2)
- OR A
- SBC HL,DE
- LD HL,EM_RAWEND+2
- SBC A,(HL)
- LD DE,K_MSG_SMALLEMM
- RET C
+ CALL EM_RAWSMALL               ; enough for every page?
+ JP C,EM_SETUP_SMALL
  CALL EM_HEADOK                 ; the header there already?
  JR C,EM_SETUP_ASK
  CALL EM_FINDDISK               ; the IDE's, unless E: was formatted over it
@@ -146,6 +139,47 @@ EM_SETUP_SAY:                   ; said, as the SWP and the hard disk's forms (th
  CALL K_PUTS
  CALL K_PRESENT
  OR A
+ RET
+
+; The EMM as it is (EM_PT_RAW: it writes only EM_PT, which SW_SETUP and
+; HD_SETUP make again for theirs) too small for every page? CF: yes.
+EM_RAWSMALL:
+ CALL EM_PT_RAW
+ LD HL,(EM_SIZE)
+ LD DE,(EM_RAWEND)
+ LD A,(EM_SIZE+2)
+ OR A
+ SBC HL,DE
+ LD HL,EM_RAWEND+2
+ SBC A,(HL)
+ RET
+
+; Too small for the pages (a 320KB EMM; with E: on it, E: has no room for the
+; swap file either): the hard disk's files, when the IDE's folder is on one;
+; else said as the EMM's.
+EM_SETUP_SMALL:
+ LD HL,K_MSG_EMMHDD
+ LD DE,K_MSG_SMALLEMM
+; The EMM not used (too small, or no room on E:): HL said, then the hard
+; disk's files (HD_SETUP; the EMM is not touched: a RAM disk on it stays).
+; When the IDE's folder is not on a hard disk (or no room below LSX for its
+; code), DE is the message instead of HD_SETUP's; any other refusal of the
+; hard disk's is its own.
+EM_SETUP_HDD:
+ PUSH DE
+ CALL K_PUTS
+ CALL K_PRESENT
+ CALL HD_SETUP
+ POP HL                         ; (the message instead)
+ RET NC
+ PUSH HL
+ LD HL,K_MSG_NOSTORE
+ OR A
+ SBC HL,DE
+ POP HL
+ SCF
+ RET NZ
+ EX DE,HL
  RET
 
 ; 0-5FFH of the EMM: the IDE's header, EM_MAGIC and then 0 only? CF: not.
@@ -310,8 +344,7 @@ SW_SETUP_FREEOK:
  POP HL
  OR A
  SBC HL,DE
- LD DE,K_MSG_SWPROOM
- RET C
+ JP C,SW_SETUP_NOROOM
  LD A,(SW_OURS)                 ; ours from before: it goes first
  OR A
  JR Z,SW_SETUP_MAKE
@@ -636,6 +669,18 @@ SW_CLUSTERS_END:
  LD H,B
  LD L,C
  RET
+
+; No room on E: for the swap file (nothing made yet): the hard disk's files
+; when the IDE's folder is on one (EM_SETUP_HDD, returning to EM_SETUP's
+; caller; E:'s files stay), said as an EMM too small even as it is (a 320KB
+; one: E: on it can never hold the file) or as E: without room; with no hard
+; disk, said as the EMM's or as E:'s (make room, or FORMAT E:).
+SW_SETUP_NOROOM:
+ CALL EM_RAWSMALL
+ JP C,EM_SETUP_SMALL
+ LD HL,K_MSG_EROOMHDD
+ LD DE,K_MSG_SWPROOM
+ JP EM_SETUP_HDD
 
 ; This start's nonce: one more than every nonce of a tag in the EMM now
 ; (tags of earlier starts stay in E:'s free clusters, and an IPL reset or a
@@ -1339,6 +1384,19 @@ KS_HDAFTER:
  LD BC,02000H-EDIT_CODE1
  JP K_SWRITE
 
+; The map of the last compile (PG_MAP: its length first, EVIEW.ASM
+; E_CMD_MAP): length 0, "No map yet" until a compile, as the Next's pages at
+; its start. The storage keeps its pages from start to start, and D_LOAD
+; clears only the DAT's: the last session's map, or the old bytes under a new
+; E:SLANGIDE.SWP, was shown by ESC M right after the start.
+KS_NOMAP:
+ LD A,PG_MAP
+ LD HL,0
+ LD DE,KS_NOMAP_ZERO
+ LD BC,2
+ JP K_SWRITE
+KS_NOMAP_ZERO: DW 0
+
 ; The built libraries' pages (PG_LIBB.., read by the compiler as they are:
 ; CX1's X_LIBBYTE) that this SLANGIDE.DAT has no entry for: 0, so that a
 ; bundle of a DAT before does not stay (the EMM and the hard disk's files keep
@@ -1561,35 +1619,36 @@ KS_HDHOME:
  RET
 
 ; Before anything of LSX's is used or changed (its page 0 as it was, the
-; IDE's stack): LSX-Dodgers 1.62 or 1.63 for the X1? Its 6FH (_DOSVER) answers
-; BC = 011DH, DE = 0162H or 0163H (the version), HL = 0 (the machine: the X1's
-; build); the IDE uses its work areas, vectors and BDOS entries as 1.62c and
-; 1.63 have them (the same places; 6FH does not tell 1.62c from another 1.62,
-; nor one 1.63 from another). Not: interrupts as they were (before
-; the message too: a ^C typed makes LSX's 09H warm boot), said, back to LSX
-; (its warm boot: nothing of it changed).
+; IDE's stack): LSX-Dodgers for the X1, 1.62c or later? Its 6FH (_DOSVER)
+; answers BC = 011DH, HL = 0 (the machine: the X1's build) and DE = the
+; version (0162H 1.62c, 0163H 1.63, 0164H 1.64: no upper bound). The IDE
+; uses LSX's work area at fixed places (_CTC EE8CH, _DBDRV EEA5H, CRTCD EEB0H,
+; the IM 2 table EEC0H ...): the same from 1.62c to 1.64; the warm boot
+; LSX's page 0 points at (CPM_WBOOT EE03H) is in that area, so its page EEH
+; says the area is there. 6FH does not tell 1.62c from another 1.62. Not:
+; interrupts as they were (before the message too: a ^C typed makes LSX's 09H
+; warm boot), said, back to LSX (its warm boot: nothing of it changed).
 KS_LSXVER:
  LD C,06FH
  CALL BDOS
  DI
- LD A,D
+ LD A,B
  XOR 001H
  OR H
  OR L
  LD H,A
- LD A,E
- AND 0FEH                       ; (62H: 1.62c, 63H: 1.63)
- XOR 062H
- OR H
- LD H,A
- LD A,B
- XOR 001H
- OR H
- LD H,A
  LD A,C
  XOR 01DH
  OR H
- RET Z
+ LD H,A
+ LD A,(K_PAGE0+2)               ; the warm boot's page: the work area's
+ XOR 0EEH
+ OR H
+ JR NZ,KS_LSXVER_NO
+ LD HL,00161H                   ; (NC from the OR) 1.62c or later:
+ SBC HL,DE                      ;  DE above 0161H
+ RET C
+KS_LSXVER_NO:
  CALL KS_LSXVER_IFF
  LD DE,K_MSG_LSXVER
  LD C,9
@@ -2147,7 +2206,7 @@ K_MSG_SWPROOM: DB "SLANGIDE: not enough room on E: (make room, or FORMAT E:).",1
 K_MSG_SWPSPLIT: DB "SLANGIDE: E:SLANGIDE.SWP is not in a row on E: (copy E:'s files off, FORMAT E:).",13,10,"$"
 K_MSG_SWPMAKE: DB "Making E:SLANGIDE.SWP (about 377KB)...",13,0
 K_MSG_SWPFIND: DB "Finding it in the EMM...",13,0
-K_MSG_LSXVER: DB "SLANGIDE: needs LSX-Dodgers 1.62c or 1.63 for the X1.",13,10,"$"
+K_MSG_LSXVER: DB "SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.",13,10,"$"
 K_MSG_NOSTORE: DB "SLANGIDE: no EMM, and the IDE's folder is not on a hard disk (LD-hdd).",13,10,"$"
 K_MSG_HDTHERE: DB "SLANGIDE: SLIDE??.SWP is in the drive's root (or the IDE's folder could not be read); it was left as it was.",13,10,"$"
 K_MSG_HDPART: DB "SLANGIDE: some of SLIDE00.SWP-SLIDE46.SWP are not in the IDE's folder; the others were left as they were (delete them).",13,10,"$"
@@ -2156,7 +2215,10 @@ K_MSG_HDUSE: DB "Using SLIDE??.SWP on the hard disk...",13,0
 K_MSG_HDROOM: DB "SLANGIDE: not enough room on the hard disk (about 450KB).",13,10,"$"
 K_MSG_HDBAD: DB "SLANGIDE: the files on the hard disk could not be used (another LSX?).",13,10,"$"
 K_MSG_HDMAKE: DB "Making SLIDE??.SWP on the hard disk (about 380KB)...",13,0
-K_MSG_SMALLEMM: DB "SLANGIDE: the EMM is too small.",13,10,"$"
+K_MSG_SMALLEMM: DB "SLANGIDE: the EMM is too small (426KB or more needed),",13,10
+                DB "and the IDE's folder is not on a hard disk (LD-hdd).",13,10,"$"
+K_MSG_EMMHDD: DB "The EMM is too small for the IDE: the hard disk is used (slower).",13,0
+K_MSG_EROOMHDD: DB "No room on E: for the IDE: the hard disk is used (slower).",13,0
 K_MSG_EMMKEPT: DB "SLANGIDE: the EMM was left as it was.",13,10,"$"
 
 ; HDDRV.ASM, assembled at HD_BASE, kept here (HD_SETUP copies it there).

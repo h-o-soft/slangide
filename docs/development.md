@@ -2,7 +2,7 @@
 
 SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集・コンパイル・実行し、NEX や COM を生成する統合開発環境）をビルド・テストし、配布 ZIP を作成するための開発者向けガイドである。利用者向けドキュメントはリポジトリ最上位の `README.md`（Next / X1 の入口ページ、手動管理）および各機種向けマニュアル（`manual/README.md`、`manual-x1/README.md`）を参照する。
 
-- バージョン: `src/version.inc`（現行 0.2.0）。ライセンス: MIT（`LICENSE`、Copyright (c) 2026 OGINO Hiroshi）。
+- バージョン: `src/version.inc`（現行 0.3.0）。ライセンス: MIT（`LICENSE`、Copyright (c) 2026 OGINO Hiroshi）。
 - 利用者向けドキュメント: `manual/`（`manual/README.md` 起点）。配布 ZIP 最上位に配置する `CHANGES.md`・`THIRD_PARTY_NOTICES.md` の元ファイルは `dist/`。
 - 開発者向けドキュメント: `docs/`（メモリ配置は `docs/memory-map.md`、各コンポーネントの詳細は `docs/editor.md`、`docs/compiler.md` など）。
 
@@ -17,20 +17,27 @@ SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集�
 
 - Python 3.9 以降（標準ライブラリのみ）
 - AILZ80ASM 1.0.31（https://github.com/AILight/AILZ80ASM 。環境変数 `AILZ80ASM`、`--assembler` オプション、または `PATH` で指定）
-- SLANG-compiler（https://github.com/h-o-soft/SLANG-compiler ）のチェックアウト。IDE のランタイムはその `runtime/` から生成する。現行の基準コミットは `main` の `add1bfe`。配置先を環境変数 `SLANG_HOME` で指定する（未設定の場合、ビルドツールもテストもエラーで停止する）。
+- SLANG-compiler（https://github.com/h-o-soft/SLANG-compiler ）のチェックアウト。IDE のランタイムはその `runtime/` から生成する。現行の基準コミットは `main` の `6505f0f`。配置先を環境変数 `SLANG_HOME` で指定する（未設定の場合、ビルドツールもテストもエラーで停止する）。
 
   ```sh
   git clone https://github.com/h-o-soft/SLANG-compiler
-  git -C SLANG-compiler checkout add1bfe
+  git -C SLANG-compiler checkout 6505f0f
   export SLANG_HOME=$PWD/SLANG-compiler
   ```
 
   - `da649ac` より古いチェックアウト（サンプル `INPUT.SL`・`SPR16.SL` が使用する `CLS`、`SPR_UPDATE`、1 行入力が未実装のもの）では、`tools/build.py` が `the runtime is older than SLANG-compiler da649ac` で停止する。
+  - 同じく `07d3d78` より古いチェックアウト（サンプル `DMA.SL` が使用する `DMA_COPY`・`DMA_FILL` が無いもの）では、`tools/build.py` が `the runtime is older than SLANG-compiler 07d3d78` で停止する。
+  - 同じく `52528d1` より古いチェックアウト（サンプル `L2DRAW.SL` が使用する、Layer 2 に描く関数 `L2_CLS`・`L2_PSET`・`L2_POINT`・`L2_LINE`・`L2_BOX`・`L2_BFILL`・`L2_DRAWBANK` が無いもの）では、`tools/build.py` が `no L2_LINE: the runtime is older than SLANG-compiler 52528d1` で停止する。
+  - 同じく `350a159` より古いチェックアウト（サンプル `PAGELOAD.SL` が使用する、ファイルを 8K ページへ読む関数 `FREADPAGE` が無いもの）では、`tools/build.py` が `no FREADPAGE: the runtime is older than SLANG-compiler 350a159` で停止する。
+  - 同じく `39dd8c9` より古いチェックアウト（サンプル `PCM.SL` が使用する、PCM（波形の音）を鳴らす関数 `PCM_PLAY`・`PCM_LOOP`・`PCM_UPDATE`・`PCM_STOP` が無いもの）では、`tools/build.py` が `no PCM_UPDATE: the runtime is older than SLANG-compiler 39dd8c9` で停止する。
+  - 同じく `6505f0f` より古いチェックアウト（`INKEY(1)` にキーリピートが無く、1 回の押しで続けて呼んだ `INKEY(1)` がいくつも返るもの。説明書がキーリピートを説明している）では、`tools/build.py` が `no ZXN_FRAMETICK: the runtime is older than SLANG-compiler 6505f0f` で停止する（`ZXN_FRAMETICK` はキーリピートがフレームを数える断片）。
+  - Next 版・X1 版とも、`8b4ddaf` より古いチェックアウト（`GETREG` が `^A` の上位バイト、すなわち `_AF` の 3 バイト目を 0 に書き直さないもの）では、`tools/build.py` が `GETREG leaves the high byte of ^A: the runtime is older than SLANG-compiler 8b4ddaf` で停止する。IDE のコンパイラはレジスタ用ワークの `_AF` を `slangc` と同じく F・A・0 の 3 バイトで配置する（`^A` は A だけを表し、`^A` への代入で `^CARRY` を壊さない）ため、255 より大きい値を `^A` に代入した後の `GETREG()` で上位バイトが残らないよう、ランタイムの修正を必要とする。
   - X1 版のビルド（`--host x1`、および `tools/dist.py --host x1`）は、`768821d` より古いチェックアウト（`FOPEN` が FCB の 14〜15 バイト目を 0 クリアせず、`FREAD` 後に同一番号で別ファイルを開くとルートフォルダを参照してしまうもの）では `FOPEN leaves FCB+14-15: the runtime is older than SLANG-compiler 768821d` で停止する。
-  - 同じく X1 版のビルドは、`d0dd95c` より古いチェックアウト（`INKEY(0)` が押し続けているキーを返し続けるのが LSX-Dodgers 1.62c のときだけで、1.63 では押した 1 回しか返らないもの）では `INKEY(0) reads a key held on LSX-Dodgers 1.62c only: the runtime is older than SLANG-compiler d0dd95c` で停止する。
+  - 同じく X1 版のビルドは、`7ca81a4` より古いチェックアウト（`INKEY(0)` が押し続けているキーを返し続けるのが、知っている版の LSX-Dodgers（1.62c・1.63）のときだけで、1.64 では押した 1 回しか返らないもの。LSX-Dodgers の作業領域を `LSXWORK` から読まないもの）では `INKEY(0) does not read a key held through LSXWORK on every LSX-Dodgers: the runtime is older than SLANG-compiler 7ca81a4` で停止する。
+  - 同じく X1 版のビルドは、IDE 内で実行するプログラムが取り込む断片（IDE が差し替える `SLANGINIT`・`sGETL` を除く）が `(0001H)` を読む場合、`<断片名> reads 0001H, which is the IDE's gate while a program runs` で停止する。IDE 内での実行中、`0001H` は IDE の復帰ゲートを指すため、そこから LSX-Dodgers の作業領域を求めると誤る（`lib/x1_ide.asm`）。
 
 - テスト実行時に追加で必要なもの:
-  - 同一チェックアウトからビルドした `slangc` および `slangbuild`（`add1bfe` は .NET 10 SDK を用い、`$SLANG_HOME` で `dotnet build -c Release` を実行する。テストは `bin/Release/net*/` の新しい方を使用する）。IDE の出力と比較する基準として用いる。環境変数 `SLANGC` で別の `slangc` を指定することもできる。
+  - 同一チェックアウトからビルドした `slangc` および `slangbuild`（`6505f0f` は .NET 10 SDK を用い、`$SLANG_HOME` で `dotnet build -c Release` を実行する。テストは `bin/Release/net*/` の新しい方を使用する）。IDE の出力と比較する基準として用いる。環境変数 `SLANGC` で別の `slangc` を指定することもできる。
   - C コンパイラ（既定は `cc`、環境変数 `CC` で変更可能）。テスト用エミュレータ `tests/machine.c` のビルドに使用する。
 - CSpect で動作確認する場合のみ: CSpect 本体と NextZXOS の SD カードイメージ（`docs/emulator-check.md`、配置先は環境変数 `ZXN`）。
 
@@ -113,11 +120,11 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/di
 ### X1 用配布 ZIP
 
 ```sh
-AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host x1 --ldsys ldsys_163.zip --ldhdd /path/to/ldhdd.py
+AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host x1 --ldsys ldsys_164.zip --ldhdd /path/to/ldhdd.py
 ```
 
 - 外部依存ファイル（リポジトリには含めない）:
-  - `ldsys_163.zip`（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) 1.63 の Release。展開済みの `ldsys.d88` でも可。1.62c の `dsys_162c.zip` は非対応）。`ldsys.d88` の SHA-256 が `tools/dist.py` の `LDSYS_SHA256` と一致しない場合は停止する。
+  - `ldsys_164.zip`（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) 1.64 の Release。展開済みの `ldsys.d88` でも可。1.63 の `ldsys_163.zip`・1.62c の `dsys_162c.zip` は非対応）。`ldsys.d88` の SHA-256 が `tools/dist.py` の `LDSYS_SHA256` と一致しない場合は停止する。
   - LD-hdd の `ldhdd.py`（[ho-ogino/LD-hdd](https://github.com/ho-ogino/LD-hdd) の `ld-hddboot/`）。VHD イメージの生成に使用する。
 - 出力先: `build/dist/SLANGIDE-X1-<バージョン>.zip` および `.sha256`。X1 用ビルド中間物は `build/dist/build-x1/` に置かれる。
 - 収録内容: `README.md`（`manual-x1/README.md` をそのまま配置）、`CHANGES.md`、`THIRD_PARTY_NOTICES.md`（`dist/x1/`）、`SAMPLES.md`（`samples-x1/README.md`）、ライセンスファイル 6 種（`dist/x1/notices.txt`）、`SLANGIDE/`（COM・DAT・`.LIB` 8 ファイル・`samples-x1/` のサンプル）、`manual/`（共通操作の参照先となる Next マニュアル）、`SLANGIDE.D88`、`SLANGIDE.VHD`（`docs/x1.md` の「配布」を参照）。
@@ -178,3 +185,11 @@ python3 tools/sprpng.py import samples/SPR.SPR 0 possum.png
 - 色は Next スプライトの既定パレット（1 バイト RRRGGGBB）を使用する。透明色 `E3H` は PNG 上で alpha 0 として扱う。
 - インポート対象の PNG は 16×16 またはその整数倍（k×k のブロック単位で単色）でなければならない。パレットに存在しない色、半透明ピクセル、ブロック内の混色がある場合は何も書き込まずにエラーで停止する（自動的に近似色へ丸めない）。
 - `--snap [N]`（N は 1〜8、省略時は 2）を指定すると、各 RGB チャンネルの差が N 以内でパレット色に一致する色を対象パレット色へ吸着させてインポートできる。ペイントソフトのカラープロファイル等で色値が 1 程度ずれた場合に使用する。吸着した色とドット数は色ごとに出力される（例: `Snapped (181,109,0) -> (182,109,0) ACH: 68 dots`）。N を超えて離れた色がある場合は `--snap` 指定時でもエラー停止する。パレットの階調間隔は 36 以上あるため、吸着先が一意に決まる。
+
+## サンプルの PCM の音
+
+サンプル `PCM.SL` の音（`samples/BOOM.PCM`・`LASER.PCM`・`COIN.PCM`・`ENGINE.PCM`。符号なし 8 ビット・モノラル、80H が無音）は、`tools/pcmsynth.py` で合成している（外部のデータを使わない）。疑似乱数は固定の列なので、何度作っても同じバイトになる。
+
+```sh
+python3 tools/pcmsynth.py            # samples/ へ書き出す（別のフォルダも指定できる）
+```

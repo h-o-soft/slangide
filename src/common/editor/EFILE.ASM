@@ -177,8 +177,12 @@ E_SAVE:
  LD HL,E_MSG_BYTES
  JP E_APPENDMSG
 E_MSG_SAVEQ:    DB "Save as: ",0
-E_MSG_NODIR:    DB E_ERR,"No folder for saving: open or choose a file with EXTEND L.",0
-E_MSG_NAMEONLY: DB E_ERR,"A name only. To save in another folder, open it with EXTEND L first.",0
+E_MSG_NODIR:    DB E_ERR,"No folder for saving: open or choose a file with "
+ INCLUDE "host/ehost_cmdkey.inc"
+ DB " L.",0
+E_MSG_NAMEONLY: DB E_ERR,"A name only. To save in another folder, open it with "
+ INCLUDE "host/ehost_cmdkey.inc"
+ DB " L first.",0
 E_MSG_SAVEFAIL: DB E_ERR,"Save failed. The file on the card is as it was.",0
 E_MSG_SAVED:    DB "Saved ",0
 

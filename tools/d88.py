@@ -4,7 +4,7 @@
 Usage: python3 tools/d88.py ls DISK [FOLDER]
        python3 tools/d88.py add DISK OUTPUT FOLDER FILE...
 
-The disk is the shape of LSX-Dodgers 1.63's ldsys.d88 (1.62c's too; docs/x1.md, "配布"):
+The disk is the shape of LSX-Dodgers 1.64's ldsys.d88 (1.62c's and 1.63's too; docs/x1.md, "配布"):
 80 tracks (track t: C = t / 2, H = t % 2). Track 0 holds R=1 and R=10 of 256
 bytes (the X1's IPL: never read or written here) and R=2..9 of 512 bytes;
 tracks 1..79 hold R=1..9 of 512 bytes. The 512-byte sectors, track by track
@@ -196,7 +196,7 @@ def add(data, folder, files, when, entries=0):
     """A new disk: data with a new folder FOLDER in the root holding files
     [(name, bytes)], its clusters room for entries entries at least (LSX-
     Dodgers 1.62c loses a file when it makes a folder longer itself; 1.63
-    does not, and the room is kept: docs/x1.md, "配布").
+    and 1.64 do not, and the room is kept: docs/x1.md, "配布").
     A FOLDER there already is refused (the release makes
     it once, on LSX-Dodgers' disk as it comes)."""
     disk = Disk(data)

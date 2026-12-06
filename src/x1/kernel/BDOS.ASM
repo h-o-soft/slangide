@@ -93,7 +93,7 @@ BD_HL:       DW 0
 FCB_SIZE        EQU 37
 FCB_ATTRMASK    EQU 13              ; LSX's 11H: the attributes it may show (OR E1H)
                                     ;  (CSCP; 0 is files only)
-LSX_DBDRV       EQU 0EEA5H            ; LSX-Dodgers 1.62c/1.63's _DBDRV (K_LOOKUP)
+LSX_DBDRV       EQU 0EEA5H            ; LSX-Dodgers 1.62c-1.64's _DBDRV (K_LOOKUP)
 DTA_CLUSTER     EQU 27              ; 11H's entry in the DTA: the drive, then the 32-byte
                                     ;  entry (its start cluster at +26)
 FCB_RECSIZE     EQU 14
@@ -944,7 +944,9 @@ K_FRENAME:
  LDIR
  LD A,(F_OLDFCB)
  LD (F_OLDFCB+16),A
- LD C,017H
+ LD HL,(F_TGT)                  ; and its folder: LSX looks for the new name
+ LD (F_OLDFCB+30),HL            ;  with FCB+16 as an FCB (NAME), in the folder
+ LD C,017H                      ;  its +14-15 name (0: LSX's current one)
 F_CHANGE_DO:                    ; C = 13H / 17H on F_OLDFCB
  LD A,C
  LD (F_CHANGEFN),A

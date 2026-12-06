@@ -789,7 +789,9 @@ E_COMPILE_MAPNAME:
  LD HL,E_MSG_MAPNAME
  JP E_SETMSG
 E_MAPFILE:     DB "SOURCE.MAP",0
-E_MSG_MAPNAME: DB E_ERR,"SOURCE.MAP is the compiler's map: save the text as another name (EXTEND A).",0
+E_MSG_MAPNAME: DB E_ERR,"SOURCE.MAP is the compiler's map: save the text as another name ("
+ INCLUDE "host/ehost_cmdkey.inc"
+ DB " A).",0
 E_COMPILE_GO:
  CALL E_LEAVE
  INCLUDE "host/ehost_runbackup.inc"
@@ -833,7 +835,9 @@ E_CMD_NEX_CLEAR:
  JR NZ,E_CMD_NEX_CLEAR
  LD A,IDE_NEXOUT
  JP E_COMPILE
-E_MSG_NEXNAME: DB E_ERR,"Save the text with a name first (EXTEND A).",0
+E_MSG_NEXNAME: DB E_ERR,"Save the text with a name first ("
+ INCLUDE "host/ehost_cmdkey.inc"
+ DB " A).",0
 
 E_CMD_DEMO:
  CALL E_LEAVE

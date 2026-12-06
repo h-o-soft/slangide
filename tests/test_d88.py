@@ -1,9 +1,9 @@
 """Tests for tools/d88.py: LSX-Dodgers' X1 2D disk as a FAT12 volume.
 
-The disks are made here in the shape of LSX-Dodgers 1.63's ldsys.d88 (1.62c's
-has the same shape; neither is in the repository). When $LDSYS_D88 names a
-copy of it (or the copy is at ~/.cache/ldhdd/lsx-dodgers-1.63/extract/, as
-ldhdd keeps 1.62c's), the real one is read and written too.
+The disks are made here in the shape of LSX-Dodgers 1.64's ldsys.d88 (1.62c's
+and 1.63's have the same shape; none is in the repository). When $LDSYS_D88
+names a copy of it (or the copy is at ~/.cache/ldhdd/lsx-dodgers-1.64/extract/,
+as ldhdd keeps 1.62c's), the real one is read and written too.
 """
 import hashlib
 import os
@@ -19,7 +19,7 @@ import d88      # noqa: E402
 import dist     # noqa: E402
 
 WHEN = 1763000000
-REAL = Path(os.environ.get("LDSYS_D88", Path.home() / ".cache/ldhdd/lsx-dodgers-1.63/extract/ldsys.d88"))
+REAL = Path(os.environ.get("LDSYS_D88", Path.home() / ".cache/ldhdd/lsx-dodgers-1.64/extract/ldsys.d88"))
 
 
 def make_disk(tracks=80, track0=None, root_files=()):
@@ -227,7 +227,7 @@ class Remove(unittest.TestCase):
                 self.assertEqual([n for n, _, _ in disk.listing("SLANGIDE")], ["A.SL"])
 
 
-@unittest.skipUnless(REAL.is_file(), "LSX-Dodgers 1.63's ldsys.d88 not here ($LDSYS_D88)")
+@unittest.skipUnless(REAL.is_file(), "LSX-Dodgers 1.64's ldsys.d88 not here ($LDSYS_D88)")
 class RealDisk(unittest.TestCase):
     def test_list_and_add(self):
         data = REAL.read_bytes()
@@ -242,11 +242,11 @@ class RealDisk(unittest.TestCase):
 
 
 
-# LSX-Dodgers 1.63's release zip, when it is here ($LDSYS_ZIP; not in the repository)
-REAL_LDSYS_ZIP = Path(os.environ.get("LDSYS_ZIP", Path.home() / ".cache/ldhdd/lsx-dodgers-1.63/zip/ldsys_163.zip"))
+# LSX-Dodgers 1.64's release zip, when it is here ($LDSYS_ZIP; not in the repository)
+REAL_LDSYS_ZIP = Path(os.environ.get("LDSYS_ZIP", Path.home() / ".cache/ldhdd/lsx-dodgers-1.64/zip/ldsys_164.zip"))
 
 
-@unittest.skipUnless(REAL_LDSYS_ZIP.is_file(), "LSX-Dodgers 1.63's ldsys_163.zip not here ($LDSYS_ZIP)")
+@unittest.skipUnless(REAL_LDSYS_ZIP.is_file(), "LSX-Dodgers 1.64's ldsys_164.zip not here ($LDSYS_ZIP)")
 class RealLdsys(unittest.TestCase):
     def test_the_release_zip_passes(self):
         # tools/dist.py's ldsys with LDSYS_SHA256 as it is: the release's zip and the ldsys.d88 in it

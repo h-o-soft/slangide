@@ -7,7 +7,7 @@
 ; Reserved-area addresses (RT_*) and RR_* come from src/zxn/layout.inc.
 ; Linker symbols used: __WORK__, __WORKEND__, __IYWORK, __IYEND, MAIN,
 ; RUNTIME_INIT, __STACKTOP (E000H unless CONST __STACKTOP). Only "symbol +- constant" words may refer to them (libpack):
-; the WORK size is computed at run time. WORK is never shorter than the 18
+; the WORK size is computed at run time. WORK is never shorter than the 19
 ; bytes of register works (_BC.._SP), so the LDIR count is not 0.
 
 ; @name SLANGINIT

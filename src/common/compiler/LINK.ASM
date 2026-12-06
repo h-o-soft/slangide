@@ -320,7 +320,7 @@ C_LINK_PLACED:
  ADD HL,DE
  JP C,C_LINK_WRAP
  LD (CV_RTEND),HL
- ; 3. WORK: user globals, register works (18 bytes), @works, IY area
+ ; 3. WORK: user globals, register works (19 bytes), @works, IY area
  ; every step checks for a carry: WORK must not run past FFFFH
  LD HL,(CV_WORK)
  LD DE,(CV_WOFF)
@@ -328,7 +328,7 @@ C_LINK_PLACED:
  JP C,C_LINK_WRAP
  LD (CV_TMP),HL                 ; register works
  LD (CV_WORKSFROM),HL
- LD DE,18
+ LD DE,19
  ADD HL,DE
  JP C,C_LINK_WRAP
  PUSH HL
@@ -1489,6 +1489,11 @@ C_LINKVALUES_REG:
  CALL C_LV_PUT                  ; _BC .. _SP
  INC HL
  INC HL
+ LD A,B
+ CP 4
+ JR NZ,C_LINKVALUES_NEXT
+ INC HL                         ; _AF is 3 bytes: F, A, 0 (^A is A alone)
+C_LINKVALUES_NEXT:
  DJNZ C_LINKVALUES_REG
  LD HL,(CV_STACKTOP)
  CALL C_LV_PUT                  ; __STACKTOP

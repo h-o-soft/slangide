@@ -350,7 +350,9 @@ E_MAP_ENTER_DEF:
  EX DE,HL
  CALL E_GOTOLINE
  JP E_MAP_LEAVE
-E_MSG_NOMAP:     DB E_ERR,"No map yet: compile first (EXTEND C).",0
+E_MSG_NOMAP:     DB E_ERR,"No map yet: compile first ("
+ INCLUDE "host/ehost_cmdkey.inc"
+ DB " C).",0
 E_MSG_MAPHELP:   DB "Map. 1 as written, 2 by name, 3 by address, a letter, ENTER: definition. BREAK",0
 E_MSG_MAPSTALE:  DB "Map of the last compile: the text changed since, the lines may be off.",0
 

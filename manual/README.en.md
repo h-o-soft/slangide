@@ -75,11 +75,11 @@ Further steps (saving, viewing the program's output screen again, etc.) continue
 
 ## Sample Programs
 
-21 sample programs are included. Try opening them in this order, running each with `EXTEND R`, and reading the source code:
+22 sample programs are included. Try opening them in this order, running each with `EXTEND R`, and reading the source code:
 
 1. **Basics**: `HELLO` → `STARS` (bouncing stars with key controls) → `FMANDEL` (floating-point maths) → `INPUT` (number input)
 2. **Next graphics**: `PICTURE` (Layer 2 image) → `L2DRAW` (lines, boxes and dots on Layer 2) → `SPRITES` (sprites) → `SPR16` (16-colour sprites) → `TILES` (tilemap)
-3. **Sound and files**: `SOUND` (AY sound) → `MUSIC` (Arkos Tracker playback) → `PCM` (sampled sounds) → `REACT` (saving best records to a file) → `PAGELOAD` (loading an image from its file while running)
+3. **Sound and files**: `SOUND` (AY sound) → `MUSIC` (Arkos Tracker playback) → `NEXTDAW` (playing a NextDAW Pro song; needs NextDAW Pro) → `PCM` (sampled sounds) → `REACT` (saving best records to a file) → `PAGELOAD` (loading an image from its file while running)
 4. **Putting it together**: `CATCH` (mini-game). Beyond that: `BANKS` (memory pages), `DMA` (how fast DMA copies), `RAINBOW` (inline `#ASM`), `MODULE` (splitting large programs), `FURUI`, `TONE`
 
 Details and controls for each sample are in [samples.md](samples.md).

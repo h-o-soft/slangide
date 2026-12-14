@@ -27,7 +27,7 @@ URL_MARK = "【URL 未定】"            # the repository URL, filled in when pu
 
 TOP = ["CHANGES.md", "LICENSE-APACHE-2.0.txt", "LICENSE-SLANG.txt", "LICENSE.txt",
        "README.en.md", "README.md", "THIRD_PARTY_NOTICES.md"]
-SAMPLES = ["BANKS", "CATCH", "DMA", "FMANDEL", "FURUI", "HELLO", "INPUT", "L2DRAW", "MODULE", "MUSIC", "PAGELOAD", "PCM", "PICTURE",
+SAMPLES = ["BANKS", "CATCH", "DMA", "FMANDEL", "FURUI", "HELLO", "INPUT", "L2DRAW", "MODULE", "MUSIC", "NEXTDAW", "PAGELOAD", "PCM", "PICTURE",
            "RAINBOW", "REACT", "SOUND", "SPR16", "SPRITES", "STARS", "TILES", "TONE"]
 DATA = ["ARKOS.TXT", "BGM.AKM", "BLOCK.NXP", "BLOCK.TIL", "BOOM.PCM", "COIN.PCM", "ENGINE.PCM", "LASER.PCM",
         "PSGAKM.BIN", "SE.AKX", "SPR.SPR", "ZXNEXT.NXI", "ZXNEXT.NXP"]
@@ -214,7 +214,7 @@ class Dist(unittest.TestCase):
         """README.md and README.en.md at the top of the repository: the page for
         both machines, written by hand. Their links into the repository are
         there, the two have the same shape (a README link counted as one), and
-        both say what the X1 version needs."""
+        both say what the X1 version needs and name the MSX one."""
         shapes = {}
         for name in ("README.md", "README.en.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
@@ -223,7 +223,7 @@ class Dist(unittest.TestCase):
                     self.assertTrue((ROOT / target).is_file(), f"{name}: {target}")
             shape = dist.readme_shape(re.sub(r"README(\.en)?\.md\)", "README.md)", text))
             shapes[name] = shape
-            for words in ("SLANGIDE-X1-<", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.64",
+            for words in ("SLANGIDE-X1-<", "SLANGIDE-MSX-<", "MSX-DOS 2", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.64",
                           "SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.",
                           "https://github.com/h-o-soft/slangide"):
                 self.assertIn(words, text, name)
@@ -234,6 +234,7 @@ class Dist(unittest.TestCase):
             self.assertIn(other, links, name)                    # the other language
             self.assertIn(manual, links, name)                   # the Next manual in its language
             self.assertIn("manual-x1/README.md", links, name)
+            self.assertIn("manual-msx/README.md", links, name)
 
     def test_stops_link_outside_manual(self):
         self.edit("manual/float.md", "\n", "\n[x](../docs/editor.md)\n")
@@ -561,6 +562,129 @@ class X1Package(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with zipfile.ZipFile(first) as package:
                 self.assertIn(f"SLANGIDE-X1-{self.version}/SLANGIDE/SLANGIDE.COM", package.namelist())
+
+
+class MSXPackage(unittest.TestCase):
+    """tools/dist.py's MSX package (gather_msx, make with msx): SLANG.COM and
+    SLANG.DAT as tests/msx/harness_msxcli.py builds them (skipped with an
+    older runtime), the rest from a copy of the tree, so each broken copy
+    needs no new build."""
+
+    @classmethod
+    def setUpClass(cls):
+        from msx.harness_msxcli import setup as setup_msx
+        state = setup_msx()
+        cls.com, cls.dat = state["com"], state["dat"]
+        cls.version = dist.version(ROOT)
+
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix="dist-msx-"))
+        self.addCleanup(shutil.rmtree, self.temp)
+        self.root = self.temp / "tree"
+        for name in ("dist", "manual", "manual-msx", "samples-msx"):
+            shutil.copytree(ROOT / name, self.root / name)
+        shutil.copy(ROOT / "LICENSE", self.root / "LICENSE")
+
+    def gather(self, com=None, dat=None):
+        return dist.gather_msx(self.root, self.com if com is None else com,
+                               self.dat if dat is None else dat, self.version)
+
+    def stops(self, pattern, **kw):
+        with self.assertRaisesRegex(dist.DistError, pattern):
+            self.gather(**kw)
+
+    def test_contents(self):
+        files = self.gather()
+        samples = sorted(p.name for p in (ROOT / "samples-msx").iterdir() if p.name != "README.md")
+        top = ["CHANGES.md", "README.md", "SAMPLES.md", "THIRD_PARTY_NOTICES.md"] + sorted(dist.MSX_LICENSES)
+        folder = ["SLANG.COM", "SLANG.DAT"] + samples
+        manual = [f"manual/{m}.md" for m in MANUAL] + [f"manual/images/{i}" for i in IMAGES]
+        self.assertEqual(sorted(files), sorted(top + [f"SLANGIDE/{n}" for n in folder] + manual))
+        for name in ("MSXGRP.LIB", "PIC.SC5", "DEMO.BAT", "MSX2VDP.SL"):      # (named here)
+            self.assertIn(name, samples)
+        self.assertEqual(files["README.md"], (ROOT / "manual-msx/README.md").read_bytes())
+        self.assertEqual(files["SAMPLES.md"], (ROOT / "samples-msx/README.md").read_bytes())
+        self.assertEqual(files["THIRD_PARTY_NOTICES.md"], (ROOT / "dist/msx/THIRD_PARTY_NOTICES.md").read_bytes())
+        self.assertEqual(files["SLANGIDE/SLANG.COM"], self.com)
+        self.assertEqual(files["SLANGIDE/SLANG.DAT"], self.dat)
+        for name in samples:
+            self.assertEqual(files[f"SLANGIDE/{name}"], (ROOT / "samples-msx" / name).read_bytes(), name)
+
+    def test_stops_on_samples_files(self):
+        samples = self.root / "samples-msx"
+        self.gather()
+        for name, pattern in (("MSXGRP.LIB", r"samples-msx/MSXGRP\.LIB: missing \(MSXSPDR2\.SL's #INCLUDE\)"),
+                              ("PIC.SC5", r"samples-msx/PIC\.SC5: missing \(a sample's data\)")):
+            (samples / name).unlink()
+            self.stops(pattern)
+            shutil.copy(ROOT / "samples-msx" / name, samples / name)
+            self.gather()
+        for stray, pattern in (("TUNE.DAT", "not a sample, nor read by one"),
+                               ("SLANG.DAT", "not a sample, nor read by one"),
+                               ("MSXSPDRV2.SL", "not a name for the MSX folder"),
+                               ("Demo2.BAT", "not a name for the MSX folder"),
+                               ("SLANG.COM", "not a sample, nor read by one")):
+            (samples / stray).write_bytes(b"\0")
+            self.stops(rf"samples-msx/{re.escape(stray)}: {pattern}")
+            (samples / stray).unlink()
+        self.gather()
+
+    def test_version(self):
+        mark = self.version.encode()[:8].ljust(8, b"\0")
+        self.stops("SLANG.DAT is not of version", dat=self.dat[:4] + b"9.9.9\0\0\0" + self.dat[12:])
+        self.stops(r"SLANG\.DAT: not a SLANG\.DAT \(its header is not SLD1\)", dat=b"SLX1" + self.dat[4:])
+        self.stops("SLANG.COM is not of version", com=self.com.replace(mark, b"9.9.9\0\0\0"))
+        self.stops("SLANG.COM is not of version", com=self.com + mark)
+
+    def test_stops_on_documents(self):
+        for path, name in (("manual-msx/README.md", "manual-msx/README.md"),
+                           ("samples-msx/README.md", "samples-msx/README.md")):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            (self.root / path).write_text(text + "\n[x](../docs/msx.md)\n", encoding="utf-8")
+            self.stops(rf"{re.escape(name)}: links into the repository \(\.\./docs/msx\.md\)")
+            shutil.copy(ROOT / path, self.root / path)
+        self.gather()
+        text = (ROOT / "manual-msx/README.md").read_text(encoding="utf-8")
+        (self.root / "manual-msx/README.md").write_text(text.replace("LICENSE-APACHE-2.0.txt", "the Apache file"),
+                                                        encoding="utf-8")
+        self.stops(r"README\.md does not name LICENSE-APACHE-2\.0\.txt")
+        shutil.copy(ROOT / "manual-msx/README.md", self.root / "manual-msx/README.md")
+        changes = (ROOT / "dist/CHANGES.md").read_text(encoding="utf-8")
+        (self.root / "dist/CHANGES.md").write_text(changes.replace(f"## {self.version}\n", "## 0.0.0\n"),
+                                                   encoding="utf-8")
+        self.stops(rf"dist/CHANGES\.md: no section ## {re.escape(self.version)}")
+
+    def test_the_package(self):
+        (self.root / "src").mkdir()
+        shutil.copy(ROOT / "src/version.inc", self.root / "src/version.inc")
+        msx = {"com": self.com, "dat": self.dat}
+        first = dist.make(self.root, self.temp / "a", None, WHEN, msx=msx)
+        second = dist.make(self.root, self.temp / "b", None, WHEN, msx=msx)
+        self.assertEqual(first.name, f"SLANGIDE-MSX-{self.version}.zip")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        with zipfile.ZipFile(first) as package:
+            names = package.namelist()
+        self.assertIn(f"SLANGIDE-MSX-{self.version}/SLANGIDE/SLANG.COM", names)
+        self.assertIn(f"SLANGIDE-MSX-{self.version}/README.md", names)
+        sums = (self.temp / "a" / f"SLANGIDE-MSX-{self.version}.sha256").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(sums[0], f"{hashlib.sha256(first.read_bytes()).hexdigest()}  {first.name}")
+        self.assertEqual(len(sums), 1 + len(names))
+
+
+class MSXNotices(unittest.TestCase):
+    """The MSX's notices (dist/msx/) name the runtime's MSX parts by others,
+    as SLANG-compiler's LICENSE (dist/LICENSE-SLANG.txt) has them."""
+
+    def test_the_runtimes_msx_parts(self):
+        slang = (ROOT / "dist/LICENSE-SLANG.txt").read_text(encoding="utf-8")
+        notices = (ROOT / "dist/msx/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for words in ("Copyright (c) 2023 t.hara", "Copyright (c) 2021 aburi6800", "GORRY",
+                      "https://github.com/aburi6800/msx-PSGSoundDriver", "https://github.com/uniabis/lzee",
+                      "https://github.com/hra1129/msx_documents/tree/main/vdp/sprite_sample"):
+            self.assertIn(words, slang)
+            self.assertIn(words, notices)
+        for word in ("GRAPH", "MAGIC", "LSX-Dodgers", "LD-hdd", "Arkos"):
+            self.assertNotIn(word, notices)
 
 
 def make_fat16(folder="SLANGIDE", chain=(2,), size=2 * 1024 * 1024):

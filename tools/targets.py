@@ -63,6 +63,8 @@ def inc_text(host, table=TABLE):
     lines.append("C_TARGETS:")
     for row in data:
         name = row["name"]
+        if row["host"] != host and row.get("elsewhere", True) is False:
+            continue                                    # (not known to the other hosts)
         lines.append(f" DB {len(name)},\"{name}\"" + (f",{','.join(['0'] * (NAME_MAX - len(name)))}" if len(name) < NAME_MAX else ""))
         if row["host"] != host or "org" not in row:     # (another host's, or not usable yet)
             lines.append(" DB 0")

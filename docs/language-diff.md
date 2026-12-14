@@ -1,6 +1,6 @@
 # 実機版 SLANG とクロスコンパイラの差異
 
-実機版コンパイラ（SLANG IDE 内蔵）と PC 版クロスコンパイラ（SLANG-compiler、主に `zxn` ターゲット、現行基準コミット `6505f0f` / .NET 10）の仕様および実装上の差異をまとめる。両者で同一ソースが同じ結果になることを基本方針としており、ここでは実機版独自の機能・実装差・既知の挙動差を記載する。
+実機版コンパイラ（SLANG IDE 内蔵）と PC 版クロスコンパイラ（SLANG-compiler、主に `zxn` ターゲット、現行基準コミット `d0a2b10` / .NET 10）の仕様および実装上の差異をまとめる。両者で同一ソースが同じ結果になることを基本方針としており、ここでは実機版独自の機能・実装差・既知の挙動差を記載する。
 
 ## 実機版独自の指定と拡張
 
@@ -120,6 +120,7 @@
 |---|---|---|
 | マクロ・繰り返し・条件アセンブリ・`ORG`・ソース `include` | エラー（`Not supported in #ASM`） | 使用可能 |
 | `IXH` `IXL` `IYH` `IYL` | エラー | 使用可能 |
+| ランタイムの断片が参照する、プログラムの名前（`!name`。slang の `SPDRV2_UPDATE` の `!sprite_color_table`、X1 の `libx1_arkos` の `!ARKOS_BASE`） | 関数と、`#ASM` のラベル・`EQU` をつなぐ。`CONST ASM` や変数ではリンク時にエラー（`The runtime needs a function that is not defined`）。`#MODULE` のあるプログラムでは関数だけをつなぐ。slang の X1 の例は `CONST ASM ARKOS_BASE = $8000;` と書くが、IDE では `CONST ASM` をつながないので、`#ASM` に `ARKOS_BASE EQU 8000H` と書く | `CONST ASM` も使用可能 |
 | 後方ラベルを含む式 | 「名前 1 つ ± 定数」形式（および 1 バイト即値の `LOW`/`HIGH`）のみ | 任意の式 |
 | `ADD IX,IX` / `ADD IY,IY` | アセンブル可能（`DD 29` / `FD 29`） | AILZ80ASM 1.0.31 がエラーにする |
 | SLANG 式内での `#ASM` ラベル直接参照（`MEM[TBL]`） | ラベルのアドレスとして評価 | エラー（`CONST` 経由なら可） |

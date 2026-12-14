@@ -1,6 +1,6 @@
 # SLANG IDE
 
-**A self-contained development environment that runs directly on 8-bit hardware: edit SLANG programs, compile and run them immediately, and build standalone executables.** Supports the ZX Spectrum Next and Sharp X1 (X1turbo).
+**A self-contained development environment that runs directly on 8-bit hardware: edit SLANG programs, compile and run them immediately, and build standalone executables.** Supports the ZX Spectrum Next and Sharp X1 (X1turbo). For the MSX (MSX2 or later), a command-line compiler for MSX-DOS 2 / Nextor is also available.
 
 日本語: [README.md](README.md)
 
@@ -25,15 +25,17 @@ Programs are written in **SLANG**, a structured language originally created for 
 |---|---|---|---|---|
 | ZX Spectrum Next | NextZXOS | NEX | `SLANGIDE-<version>.zip` | [manual/README.en.md](manual/README.en.md) |
 | X1 (X1turbo) | LSX-Dodgers 1.62c or later | COM | `SLANGIDE-X1-<version>.zip` | [manual-x1/README.md](manual-x1/README.md) |
+| MSX (MSX2 or later; command-line compiler only) | MSX-DOS 2, Nextor | COM | `SLANGIDE-MSX-<version>.zip` | [manual-msx/README.md](manual-msx/README.md) |
 
-The editor, compiler, filer, and SLANG language are shared across both platforms. Platform-specific details are documented in each manual. Key differences:
+The editor, compiler, filer, and SLANG language are shared by the Next and X1 editions. The MSX edition has no editor: at the MSX-DOS 2 / Nextor command line, `SLANG HOGE` compiles `HOGE.SL` into `HOGE.COM` (the compiler and the language are the same). Platform-specific details are documented in each manual. Key differences:
 
 - **Command keys**: `EXTEND` + letter on the Next (e.g., `EXTEND R` to run); `ESC` + letter on the X1 (e.g., `ESC R` to run).
 - **Requirements**:
   - Next: ZX Spectrum Next (core 3.1.10 or later, NextZXOS 2.08 or later) and a writable SD card.
   - X1: X1turbo, LSX-Dodgers 1.62c or later (the package ships 1.64), and either 512 KB EMM or a hard disk (also with a smaller EMM, such as 320 KB).
-- **Libraries**: The Next edition provides built-in functions for Next hardware (sprites, tilemap, Layer 2, AY sound, PCM sound, DMA, etc.); the X1 edition includes functions and `.LIB` libraries for X1 text, PCG, graphics, and sound.
-- **Manuals**: The Next manual is available in Japanese and English; the X1 manual is currently in Japanese only.
+  - MSX: MSX2 or later, MSX-DOS 2 or Nextor, and a memory mapper.
+- **Libraries**: The Next edition provides built-in functions for Next hardware (sprites, tilemap, Layer 2, AY sound, PCM sound, DMA, etc.); the X1 edition includes functions and `.LIB` libraries for X1 text, PCG, graphics, and sound; the MSX edition provides the same functions as the PC SLANG compiler's `msx2` environment (MSX2 VDP, PSG, sprite driver, etc.).
+- **Manuals**: The Next manual is available in Japanese and English; the X1 and MSX manuals are currently in Japanese only.
 
 ## X1 Edition and LSX-Dodgers
 
@@ -55,7 +57,7 @@ The editor, compiler, filer, and SLANG language are shared across both platforms
 ## Contact and Downloads
 
 - Please report bugs and ask questions on GitHub Issues.
-- The latest distribution ZIPs are available on [GitHub Releases](https://github.com/h-o-soft/slangide/releases/latest) (separate packages for Next and X1).
+- The latest distribution ZIPs are available on [GitHub Releases](https://github.com/h-o-soft/slangide/releases/latest) (separate packages for Next, X1 and MSX).
 - Changelog: [dist/CHANGES.md](dist/CHANGES.md)
 - Repository: https://github.com/h-o-soft/slangide
 - Building and testing (for developers): [docs/development.md](docs/development.md)

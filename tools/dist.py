@@ -3,6 +3,7 @@
 
 Usage: python3 tools/dist.py [--output DIR] [--runtime DIR] [--assembler PATH] [--allow-dirty]
        python3 tools/dist.py --host x1 --ldsys ldsys_164.zip --ldhdd ldhdd.py [--include DIR] ...
+       python3 tools/dist.py --host msx ...      (SLANGIDE-MSX-<version>.zip)
 
 1. The working tree must have no uncommitted changes to tracked files
    (--allow-dirty lets it through and names the package ...-dirty).
@@ -315,6 +316,81 @@ def gather_x1(root, com, dat, include, ver, system, make_vhd, when):
     return files
 
 
+# ---- the MSX package (docs/development.md, "MSX 用配布 ZIP") ----
+
+# the files the samples read besides their #INCLUDEs: MSX2PIC.SL's picture (VDP_BLOAD)
+MSX_SAMPLE_DATA = ("PIC.SC5",)
+MSX_LICENSES = {"LICENSE.txt": "LICENSE", "LICENSE-SLANG.txt": "dist/LICENSE-SLANG.txt",
+                "LICENSE-APACHE-2.0.txt": "dist/LICENSE-APACHE-2.0.txt"}
+MSX_NAME = re.compile(r"[A-Z0-9_-]{1,8}(\.[A-Z0-9_-]{1,3})?")    # MSX-DOS's 8.3, as the samples are
+INCLUDE_LINE = re.compile(r"^\s*#INCLUDE\s+(\S+)", re.M | re.I)
+
+
+def no_repository_links(name, text):
+    local = [t for t in LINK.findall(text) if not re.match(r"[a-z]+:", t) and not t.startswith("#")]
+    if local:
+        raise DistError(f"{name}: links into the repository ({', '.join(local)})")
+
+
+def gather_msx(root, com, dat, ver):
+    """{path in the package: bytes} of the MSX package: the documents
+    (README.md is manual-msx/README.md, SAMPLES.md samples-msx/README.md),
+    the licences, the SLANGIDE folder (SLANG.COM, SLANG.DAT, the samples, what
+    they #INCLUDE, the batch files and MSX_SAMPLE_DATA) and the Next manual
+    (the MSX one sends readers there for the language). Raises DistError."""
+    files = {}
+    readme = read_text(root / "manual-msx/README.md")
+    no_repository_links("manual-msx/README.md", readme)
+    files["README.md"] = readme.encode("utf-8")
+    samples_readme = read_text(root / "samples-msx/README.md")
+    no_repository_links("samples-msx/README.md", samples_readme)
+    files["SAMPLES.md"] = samples_readme.encode("utf-8")
+    changes = read_text(root / "dist/CHANGES.md")
+    if not re.search(rf"^## {re.escape(ver)}$", changes, re.M):
+        raise DistError(f"dist/CHANGES.md: no section ## {ver}")
+    files["CHANGES.md"] = changes.encode("utf-8")
+    files["THIRD_PARTY_NOTICES.md"] = read_text(root / "dist/msx/THIRD_PARTY_NOTICES.md").encode("utf-8")
+    for name, source in MSX_LICENSES.items():
+        if not (root / source).is_file():
+            raise DistError(f"missing: {root / source}")
+        files[name] = (root / source).read_bytes()
+
+    if dat[:4] != b"SLD1":
+        raise DistError("SLANG.DAT: not a SLANG.DAT (its header is not SLD1)")
+    if dat[4:12] != ver.encode()[:8].ljust(8, b"\0"):
+        raise DistError(f"SLANG.DAT is not of version {ver}")
+    if com.count(ver.encode()[:8].ljust(8, b"\0")) != 1:
+        raise DistError(f"SLANG.COM is not of version {ver}")
+    folder = {"SLANG.COM": com, "SLANG.DAT": dat}
+    samples = root / "samples-msx"
+    programs = sorted(samples.glob("*.SL"))
+    if not programs:
+        raise DistError("samples-msx/: no .SL")
+    wanted = {}
+    for path in programs + sorted(samples.glob("*.BAT")):
+        wanted[path.name] = path.name
+    for path in programs:
+        for name in INCLUDE_LINE.findall(path.read_text(encoding="ascii", errors="replace")):
+            wanted.setdefault(name.strip('"'), f"{path.name}'s #INCLUDE")
+    for name in MSX_SAMPLE_DATA:
+        wanted.setdefault(name, "a sample's data")
+    for name, why in sorted(wanted.items()):
+        if not (samples / name).is_file():
+            raise DistError(f"samples-msx/{name}: missing ({why})")
+    for path in sorted(samples.iterdir()):
+        if path.name == "README.md":
+            continue
+        if path.name not in wanted:
+            raise DistError(f"samples-msx/{path.name}: not a sample, nor read by one")
+        if not MSX_NAME.fullmatch(path.name) or path.name in folder:
+            raise DistError(f"samples-msx/{path.name}: not a name for the MSX folder (8.3, capitals, not SLANG's)")
+        folder[path.name] = path.read_bytes()
+    files.update({f"SLANGIDE/{name}": data for name, data in folder.items()})
+    check_notices(root, "dist/msx/notices.txt", files, ("README.md", "THIRD_PARTY_NOTICES.md"))
+    files.update(manual_files(root, [readme]))
+    return files
+
+
 VHD_FOLDER_CLUSTERS = 4       # \SLANGIDE's directory made this long beforehand
 
 
@@ -437,16 +513,20 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def make(root, output, nex, when, suffix="", x1=None):
-    """Gather, check and write; returns the zip path. x1: None for the Next
-    package, else gather_x1's arguments after root and ver (the X1 package)."""
+def make(root, output, nex, when, suffix="", x1=None, msx=None):
+    """Gather, check and write; returns the zip path. x1 and msx: None for
+    the Next package, else gather_x1's arguments after root and ver (the X1
+    package), or gather_msx's com and dat (the MSX package)."""
     ver = version(root)
-    if x1 is None:
-        files = gather(root, nex, ver)
-        folder = f"SLANGIDE-{ver}{suffix}"
-    else:
+    if x1 is not None:
         files = gather_x1(root, ver=ver, when=when, **x1)
         folder = f"SLANGIDE-X1-{ver}{suffix}"
+    elif msx is not None:
+        files = gather_msx(root, ver=ver, **msx)
+        folder = f"SLANGIDE-MSX-{ver}{suffix}"
+    else:
+        files = gather(root, nex, ver)
+        folder = f"SLANGIDE-{ver}{suffix}"
     output.mkdir(parents=True, exist_ok=True)
     package = output / f"{folder}.zip"
     write_zip(package, folder, files, when)
@@ -463,8 +543,9 @@ def main(argv=None):
                         help="default: $SLANG_RUNTIME, else $SLANG_HOME/runtime")
     parser.add_argument("--assembler")
     parser.add_argument("--allow-dirty", action="store_true")
-    parser.add_argument("--host", choices=("zxn", "x1"), default="zxn",
-                        help="zxn: SLANGIDE-<version>.zip; x1: SLANGIDE-X1-<version>.zip")
+    parser.add_argument("--host", choices=("zxn", "x1", "msx"), default="zxn",
+                        help="zxn: SLANGIDE-<version>.zip; x1: SLANGIDE-X1-<version>.zip; "
+                             "msx: SLANGIDE-MSX-<version>.zip")
     parser.add_argument("--include", type=Path, help="x1: SLANG's include/ (as tools/build.py)")
     parser.add_argument("--ldsys", type=Path, help="x1: ldsys_164.zip or its ldsys.d88 (LSX-Dodgers 1.64)")
     parser.add_argument("--ldhdd", type=Path, help="x1: LD-hdd's ldhdd.py (makes the VHD)")
@@ -481,7 +562,7 @@ def main(argv=None):
             if not args.allow_dirty:
                 raise DistError("uncommitted changes (commit them, or --allow-dirty)")
             suffix = "-dirty"
-        built = output / ("build" if args.host == "zxn" else "build-x1")
+        built = output / {"zxn": "build", "x1": "build-x1", "msx": "build-msx"}[args.host]
         build = [sys.executable, "-B", str(ROOT / "tools/build.py"), "--host", args.host,
                  "--output", str(built), "--runtime", str(runtime)]
         if args.assembler:
@@ -493,6 +574,9 @@ def main(argv=None):
         if args.host == "zxn":
             nex = (built / "sd/SLANGIDE/SLANGIDE.NEX").read_bytes()
             package = make(ROOT, output, nex, when, suffix)
+        elif args.host == "msx":
+            msx = {"com": (built / "SLANG.COM").read_bytes(), "dat": (built / "SLANG.DAT").read_bytes()}
+            package = make(ROOT, output, None, when, suffix, msx=msx)
         else:
             sys.path.insert(0, str(ROOT / "tools"))
             import build as build_tool

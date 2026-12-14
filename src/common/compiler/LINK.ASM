@@ -1721,17 +1721,17 @@ C_COPYPIECE_DONE:
 C_EXTVALUE:
  LD A,(CV_TMP+6)
  OR A
- JR Z,C_EXT_PIECE
+ JP Z,C_EXT_PIECE
  CP 4
- JR Z,C_EXT_PIECE
+ JP Z,C_EXT_PIECE
  CP 6
  JR Z,C_EXT_BYTE
  CP 7
  JR Z,C_EXT_BYTE
  CP 1
- JR Z,C_EXT_WORK
+ JP Z,C_EXT_WORK
  CP 5                           ; (the high byte of one)
- JR Z,C_EXT_WORK
+ JP Z,C_EXT_WORK
  ; 2 linker, 3 user: name from the symbol list
  ADD HL,HL
  PUSH HL
@@ -1752,7 +1752,7 @@ C_EXT_BAD:
  LD DE,0
  RET
 C_EXT_USER:
- ; the user's function of that name
+ ; the user's function (or #ASM label) of that name
  PUSH HL
  LD A,SH_STRINGS
  CALL C_SLBHDR
@@ -1775,7 +1775,22 @@ C_EXT_USER_COPY:
  JR C,C_EXT_USER_BAD
  CALL C_SYMKIND
  CP SK_FUNC
+ JR Z,C_EXT_USER_FUNC
+ ; A defined #ASM label or EQU of the program resolves to its value, as
+ ; in slangc (SPDRV2_UPDATE's LD DE,!sprite_color_table). Not in a text
+ ; with a #MODULE (the Next's): an EQU written after a module can name a
+ ; label in it, and the module checks do not see that; there the runtime
+ ; links functions only, as before.
+ CP SK_ASMLABEL
  JR NZ,C_EXT_USER_BAD
+ CALL C_SYMFLAGS
+ AND SF_DEFINED
+ JR Z,C_EXT_USER_BAD
+ LD A,(CV_MODN)                 ; (the modules read)
+ OR A
+ JR NZ,C_EXT_USER_BAD
+ JP C_SYMVALUE
+C_EXT_USER_FUNC:
  CALL C_NOTINMOD
  JP C_FUNCVALUE
 C_EXT_USER_BAD:

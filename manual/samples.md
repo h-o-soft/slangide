@@ -31,6 +31,7 @@
 |---|---|---|
 | `SOUND.SL` | AY 音源レジスタへ直接書き込んで発音（`PORT[$FFFD]`、`PORT[$BFFD]`）。BGM（チャンネル A・B）と効果音（チャンネル C） | 1 レーザー、2 爆発、3 コイン。SPACE で終わる |
 | `MUSIC.SL` | Arkos Tracker の BGM と効果音を、Arkos プレイヤー（`PSGAKM.BIN`）で再生。`//#PAGE` で読み込んだファイルを E000H・B000H・C000H へコピーして使用 | 1 2 3 で効果音を A B C に再生、P で一時停止・再開、SPACE で終わる |
+| `NEXTDAW.SL` | NextDAW Pro（有償・別売）で作った AY の曲を、NextDAW Pro のプレイヤーで鳴らす。プレイヤーと曲は同梱していないので、自分の物を同じフォルダに置く（[library.md](library.md) の「NextDAW Pro による音楽再生」）。`FREADPAGE` でページ 40〜55 に読み、プログラムの中で定義した `NDP_*` の関数で鳴らす。効果音のファイル `SFX.NFX` があれば、ページ 38〜39 に読んでキーで鳴らす（AY3 を有効にした曲が必要）。この関数の部分は、自分のプログラムにそのままコピーして使える | P で頭から、S で止める（音は減衰）、C ですぐ止める、R で再開、0〜9 で効果音、SPACE で終わる |
 | `PCM.SL` | PCM（波形の音）。`//#PAGE` でページに読み込んだ効果音を `PCM_PLAY` で 1 回、エンジン音を `PCM_LOOP` で繰り返し鳴らす。`PCM_UPDATE()` を 1 フレームに 1 回呼び、鳴っている間は `PLAYING` を表示。AY のチャンネル A の音（440Hz）も同時に鳴らせる | 1 爆発、2 レーザー、3 コイン、4 エンジン音（繰り返し）の開始・停止、5 AY の音の開始・停止。SPACE で終わる |
 | `REACT.SL` | ファイルの読み書き（`FOPEN`、`FREAD`、`FWRITE`、`FCLOSE`、`GETREG()` の後の `^CARRY` 判定）。ベスト記録を `REACT.DAT` に保存 | `*` が出たら SPACE。キーで終わる |
 | `PAGELOAD.SL` | 実行中に画像（`ZXNEXT.NXI`、48K）を `FREADPAGE` でページ 32〜37 へ 8K ずつ読み込み（1 ページごとに `*` を表示）、パレット（`ZXNEXT.NXP`）を `FREAD` で読んで Layer 2 に表示。`GETREG()` の後の `^CARRY`・`^A` で読み込みの失敗を判定 | SPACE で終わる |
@@ -60,4 +61,5 @@
 - `PCM.SL` の音（`BOOM.PCM`・`LASER.PCM`・`COIN.PCM`・`ENGINE.PCM`。符号なし 8 ビット・モノラル）は、本サンプル用に Python のスクリプト（リポジトリの `tools/pcmsynth.py`）で合成したものです。爆発の音（11,025 バイト）はページ 30 と 31 にまたがります。自分で用意した音を鳴らす場合は、[library.md](library.md) の「PCM（波形の音）」のデータの形にしてください。
 - `CATCH.SL` は `SPR.SPR`、`BLOCK.TIL`、`BLOCK.NXP` を使用します（`SPRITES.SL`・`TILES.SL` と共通のデータファイルです）。
 - `MUSIC.SL` の `PSGAKM.BIN` は、Arkos Tracker 3.7 の AKM プレイヤーを Next 用にビルドしたものです（PC 版 SLANG コンパイラのプロジェクトによるビルド。MIT ライセンスで、ライセンス本文は `ARKOS.TXT` に収録しています）。`BGM.AKM`・`SE.AKX` は、PC 版 SLANG コンパイラの X1 用サンプルに収録されている曲と効果音です（X1 向けに作られたデータのため、Next ではややゆっくり再生され、効果音の音程がわずかに異なる場合があります）。
+- `NEXTDAW.SL` は、NextDAW Pro のファイルが無いと、足りないファイルの名前と置く物を表示して終わります（`NOT FOUND`）。ファイルが空・大きすぎる・読めないときも、その旨を表示して終わります。効果音のファイル `SFX.NFX` だけは無くても構いません（効果音なしで曲を鳴らします）。
 - `MODULE.SL` は、モジュールの配置ページと MMU スロットの状態（`MMU6=40` など）を画面に表示します。`#MODULE` の詳しい記述方法は [language.md](language.md) の「モジュール」を参照してください。

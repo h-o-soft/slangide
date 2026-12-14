@@ -91,16 +91,19 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 -B -m un
   - `tests/test_editor.py`（E1〜E6、共通部 `tests/editor_common.py`）、`tests/test_draw.py`（8KB 境界・ギャップ・CR LF 分断・EOF・横スクロール・バッファ満杯・`E_NEXTLINE` を Python の参照実装と全セル照合）、`tests/test_filer.py`、`tests/test_data.py`、`tests/test_nex.py`、`tests/test_samples.py`、`tests/test_manual.py`、`tests/test_dist.py`。
 - **X1 版テスト（`tests/x1/`）**:
   - X1 用テストエミュレータ `tests/x1/x1machine.c` を用いたテスト群（`docs/x1.md` を参照）。
+- **MSX のテスト（`tests/msx/`）**:
+  - slangc で作った COM を openMSX＋C-BIOS＋Nextor（実機の ROM は使わない）で実行して確かめる（`tests/msx/test_msx_emu.py`、M1〜M7。M6 は DOS 2 の呼び出し、M7 はコマンドラインコンパイラ）。openMSX と `tools/msx/setup.py` で取ってくるファイルが無い場合はスキップする（`docs/msx-emulator.md` を参照）。
+  - コマンドラインコンパイラ（ホスト `msx`）を、MSX-DOS 2 のテスト用エミュレータ `tests/msx/msxmachine.c` で確認する（`tests/msx/test_msx_cli.py`。`docs/msx.md` を参照）。slang の `msx2` が実行部を 0100H のまま実行する形式でない場合はスキップする。
 
 ## 基準比較用の `slangc`
 
 クロスコンパイラとの出力比較テストは、`$SLANG_HOME/src/SLANGCompiler.CLI/bin/Release/net*/slangc`（複数ある場合は新しい .NET バージョンを自動選択、環境変数 `SLANGC` で上書き可能）を使用する。`slangc` が見つからない場合、比較系テストはスキップされる。
 
-- **現行の基準コミット**: `SLANG-compiler` の `main` `6505f0f`（`slangc 0.29.0`、.NET 10）。
+- **現行の基準コミット**: `SLANG-compiler` の `main` `d0a2b10`（`slangc 0.30.0`、.NET 10）。
 - **ビルド方法**:
   ```sh
   git clone https://github.com/h-o-soft/SLANG-compiler
-  git -C SLANG-compiler checkout 6505f0f
+  git -C SLANG-compiler checkout d0a2b10
   dotnet build SLANG-compiler -c Release
   export SLANG_HOME=$PWD/SLANG-compiler
   ```

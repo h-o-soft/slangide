@@ -1,5 +1,5 @@
 {
-  "comment": "Targets the IDE compiles for (docs/targets.md). Numbers are hex strings. A row is used only by the IDE of its host; the others are known by name so that a // target: line for another host gets a clear error.",
+  "comment": "Targets the IDE compiles for (docs/targets.md). Numbers are hex strings. A row is used only by the IDE of its host; the others are known by name so that a // target: line for another host gets a clear error, unless the row says \"elsewhere\": false (not in the other hosts' tables: a row added after their IDE was released keeps their bytes).",
   "targets": [
     {
       "name": "zxn",
@@ -25,6 +25,19 @@
       "os_type": 0,
       "features": []
     },
-    {"name": "x1native_hufs", "host": "x1"}
+    {"name": "x1native_hufs", "host": "x1"},
+    {
+      "name": "msx2",
+      "host": "msx",
+      "elsewhere": false,
+      "org": "0100",
+      "limit": "D000",
+      "work": "A000",
+      "iysize": "0100",
+      "stacktop": "D000",
+      "env_type": 3,
+      "os_type": 2,
+      "features": []
+    }
   ]
 }

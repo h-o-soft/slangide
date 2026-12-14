@@ -1,6 +1,7 @@
 """The manual's writing rules (docs/development.md), on every page of
 manual/ (DONE is the list of them, and must stay the whole of manual/),
-plus top-level README, X1 manual, dist notices/changes, and samples-x1 README.
+plus top-level README, the X1 and MSX manuals, dist notices/changes, and the
+samples-x1 and samples-msx READMEs.
 """
 from pathlib import Path
 import re
@@ -9,12 +10,15 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "manual"
 X1_MANUAL = ROOT / "manual-x1" / "README.md"
+MSX_MANUAL = ROOT / "manual-msx" / "README.md"
 USER_DOCS = [
     ROOT / "README.md",
     ROOT / "dist" / "CHANGES.md",
     ROOT / "dist" / "THIRD_PARTY_NOTICES.md",
     ROOT / "dist" / "x1" / "THIRD_PARTY_NOTICES.md",
+    ROOT / "dist" / "msx" / "THIRD_PARTY_NOTICES.md",
     ROOT / "samples-x1" / "README.md",
+    ROOT / "samples-msx" / "README.md",
 ]
 DONE = ["README.md", "README.en.md", "user-guide.md", "samples.md",
         "language.md", "float.md", "asm.md", "library.md"]
@@ -49,12 +53,13 @@ class Manual(unittest.TestCase):
             found = [word for word in OLD_WORDS if word in text]
             self.assertEqual(found, [], name)
 
-    def test_the_x1_manual(self):
-        text = X1_MANUAL.read_text(encoding="utf-8")
-        self.assertIsNone(INTERNAL.search(text), INTERNAL.findall(text))
-        self.assertEqual([word for word in OLD_WORDS if word in text], [])
-        for word in ("段" "階", "Secre" "tary", "ひ" "ろし", "レビュー"):   # (split: not words of the file itself)
-            self.assertNotIn(word, text)
+    def test_the_x1_and_msx_manuals(self):
+        for path in (X1_MANUAL, MSX_MANUAL):
+            text = path.read_text(encoding="utf-8")
+            self.assertIsNone(INTERNAL.search(text), (path.parent.name, INTERNAL.findall(text)))
+            self.assertEqual([word for word in OLD_WORDS if word in text], [], path.parent.name)
+            for word in ("段" "階", "Secre" "tary", "ひ" "ろし", "レビュー"):   # (split: not words of the file itself)
+                self.assertNotIn(word, text, path.parent.name)
 
     def test_other_user_docs(self):
         for path in USER_DOCS:

@@ -753,18 +753,135 @@ def build(assembler, output, runtime=None):
     return report
 
 
+MSX_WINDOW_PAGES = ("PG_DATA", "PG_MAP", "PG_ASMFIX", "PG_INC")   # the compiler's C_WIN pages
+
+
+def check_msx_runtime(runtime):
+    """slang's msx2 env with its image at 0100H, as SLANG-compiler 113ceb1 made
+    it (#329): before, SLANGINIT copied the image to 4000H (run_org in
+    msx2.env), which this linker cannot lay out. And MSX2's VDP functions
+    (libmsx_vdp, VDP_BLOAD: 7e19ea6, #331-#337), whose exit puts R#8 back as
+    the program found it (VDPR8: 10259ca, #339). And MSX2RESTORE, which both
+    MSX2EXIT and MSX2ABORT call, emptying the BIOS's key buffer (d0a2b10,
+    #354): STICK and STRIG read the keyboard itself and leave the keys in the
+    buffer, and with an older runtime COMMAND2 read them after the program."""
+    runtime = Path(runtime)
+    env = (runtime / "env/msx2.env").read_text(encoding="utf-8")
+    base = runtime / "libmsx2_base.asm"
+    if re.search(r"^\s*run_org\s*:", env, re.M) or not base.is_file() \
+            or "@name M2TRAMPT" not in base.read_text(encoding="utf-8"):
+        raise SystemExit("msx2 runs its image at 4000H: the runtime is older than SLANG-compiler 113ceb1")
+    vdp = runtime / "libmsx_vdp.asm"         # MSX2's VDP (the samples MSX2VDP.SL, MSX2PIC.SL)
+    if not vdp.is_file() or "@name VDP_CIRCLE" not in vdp.read_text(encoding="utf-8") \
+            or "@name VDP_BLOAD" not in (runtime / "libmsx2_file.asm").read_text(encoding="utf-8"):
+        raise SystemExit("no VDP_CIRCLE: the runtime is older than SLANG-compiler 7e19ea6")
+    if "VDPR8" not in vdp.read_text(encoding="utf-8"):   # the exit puts R#8 back (samples-msx/MSX2VDP.SL)
+        raise SystemExit("no VDPR8: the runtime is older than SLANG-compiler 10259ca")
+    restore = re.search(r"; @name MSX2RESTORE\n(.*?)(?=; @name |\Z)", base.read_text(encoding="utf-8"), re.S)
+    if not restore or not re.search(r"^[ \t]*LD[ \t]*\([ \t]*\$F3FA[ \t]*\)[ \t]*,[ \t]*HL\b",
+                                    restore.group(1), re.M | re.I):   # GETPNT = PUTPNT
+        raise SystemExit("MSX2RESTORE leaves the key buffer: the runtime is older than SLANG-compiler d0a2b10")
+
+
+def build_msx(assembler, output, runtime=None):
+    """The command-line compiler for MSX-DOS 2 / Nextor (docs/msx.md):
+    SLANG.COM (the kernel, src/msx/kernel) and SLANG.DAT (the compiler's five
+    pages, its helper CMX, SLANGMSX2.SLB), in the X1's DAT form."""
+    import libpack  # libpack imports this module
+    runtime = Path(runtime or libpack.runtime_dir())
+    check_msx_runtime(runtime)
+    output.mkdir(parents=True, exist_ok=True)
+    lay = layout("msx")
+    check_windows(lay)
+    for name in MSX_WINDOW_PAGES:
+        if lay[name] & 1:
+            raise ValueError(f"layout.inc: {name} is odd: the window shows an even page at WIN_BASE")
+    if lay["PG_MAX"] > 2 * 32:
+        raise ValueError("layout.inc: PG_MAX too big")
+    targets.write(output, "msx")
+    slb = libpack.write_slb(libpack.pack_cached(ROOT / "build/cache", runtime,
+                                                assembler=assembler, env="msx2"))
+    check_slb_limits(slb, "SLANGMSX2.SLB")
+    if len(slb) > lay["PG_SLBN"] * 0x2000:
+        raise ValueError(f"SLANGMSX2.SLB is {len(slb)} bytes, more than {lay['PG_SLBN']} pages")
+    data, sym = assemble(assembler, "src/common/compiler/COMP.ASM", output, host="msx")
+    code, overlay, cdata = lay["COMP_BASE"], lay["OVL_BASE"], lay["CDATA_BASE"]
+    top = overlay + 0x2000
+    cmx_used = sym["X_CODE_END"] - lay["CMX_BASE"]
+    checks = {
+        "compiler magic": data[3:7] == b"SLC0",
+        "compiler resident part fits": sym["C_RES_END"] <= overlay,
+        "compiler front end fits": sym["C_FRONT_END"] <= top,
+        "compiler back end fits": sym["C_BACK_END"] <= top,
+        "compiler assembler fits": sym["C_ASM_END"] <= top,
+        "compiler FLOAT part fits": sym["C_FLOAT_END"] <= top,
+        "CMX below its copies": 0 < cmx_used and sym["X_CODE_END"] <= lay["CMX_BUFS"],
+        "CMX copies by CMX_END": sym["X_END"] == lay["CMX_END"] and lay["CMX_END"] <= lay["TPA_MIN"],
+        "CMX end mark": data[0xA000 + cmx_used - 4:0xA000 + cmx_used] == b"SLM1",
+        "compiler stack where layout.inc has it, in page 3 above CMX's copies, below the kernel's":
+            (sym["CD_STACK_LOW"], sym["CD_STACK_TOP"]) == (lay["CSTK_LOW"], lay["CSTK_TOP"])
+            and lay["CMX_END"] <= lay["CSTK_LOW"] and lay["CSTK_TOP"] <= lay["K_STACK_TOP"] - lay["K_STACK_SIZE"]
+            and lay["K_STACK_TOP"] <= lay["TPA_MIN"],
+        "compiler stack deeper than its margin":
+            sym["CD_STACK_LOW"] + sym["STACK_MARGIN"] < sym["CD_STACK_TOP"],
+        "compiler symbols in its data page":
+            cdata + 0xA00 < sym["CD_SYMEND"] and sym["CD_NEXNAME"] + 40 <= cdata + 0x2000,
+        "nothing kept in page 2": cdata + 0x2000 <= code and lay["CMX_BASE"] >= 0xC000
+            and lay["K_XFER"] + lay["K_XFER_SIZE"] <= cdata,
+        "the CRC table on 256, between the kernel and K_XFER":
+            lay["D_CRCTAB"] & 0xFF == 0 and lay["K_BASE"] + lay["K_CODE_MAX"] <= lay["D_CRCTAB"]
+            and lay["D_CRCTAB"] + 0x200 <= lay["K_XFER"],
+    }
+    for label, ok in checks.items():
+        if not ok:
+            raise ValueError(f"layout check failed: {label}")
+    pages = [(data + bytes(0xA000))[i * 0x2000:(i + 1) * 0x2000] for i in range(5)]
+    pages = [page.rstrip(b"\0") or page[:1] for page in pages]   # (the rest: 0 in a new segment)
+    cmx = data[0xA000:0xA000 + cmx_used]
+    (output / "SLANGMSX2.SLB").write_bytes(slb)
+    (output / "edsize.inc").write_text(
+        "; Made by tools/build.py (msx): CMX's length in SLANG.DAT\n" f"K_COMPX_LEN EQU {len(cmx)}\n",
+        encoding="utf-8")
+    image, ksym = assemble(assembler, "src/msx/kernel/KERNEL.ASM", output, host="msx")
+    check_jump_table(image, ksym, kapi_entries("msx"))
+    if ksym["K_END"] > lay["K_BASE"] + lay["K_CODE_MAX"]:
+        raise ValueError(f"kernel: ends at {ksym['K_END']:04X}H, past K_BASE+K_CODE_MAX")
+    com = image[:ksym["K_END"] - lay["K_BASE"]]
+    (output / "SLANG.COM").write_bytes(com)
+    items = [(lay[f"PG_COMP{i}"], 0, page) for i, page in enumerate(pages)]
+    items += [(lay["PG_COMPX"], 0, cmx)]
+    items += [(lay["PG_SLB0"] + i, 0, slb[at:at + 0x2000]) for i, at in enumerate(range(0, len(slb), 0x2000))]
+    dat = make_dat(items, version())
+    (output / "SLANG.DAT").write_bytes(dat)
+    report = {"COM": {"bytes": len(com)}, "DAT": {"bytes": len(dat)}, "SLB": {"bytes": len(slb)},
+              "compiler": {"resident": sym["C_RES_END"] - code, "front": sym["C_FRONT_END"] - overlay,
+                           "back": sym["C_BACK_END"] - overlay, "asm": sym["C_ASM_END"] - overlay,
+                           "float": sym["C_FLOAT_END"] - overlay, "cmx": cmx_used}}
+    (output / "sizes.json").write_text(json.dumps(report, indent=2) + "\n")
+    hashes = {"COM": hashlib.sha256(com).hexdigest(), "DAT": hashlib.sha256(dat).hexdigest(),
+              "SLB": hashlib.sha256(slb).hexdigest(),
+              "COMPILER": hashlib.sha256(b"".join(pages) + cmx).hexdigest()}
+    (output / "hashes.json").write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+    for name, info in report.items():
+        print(f"{name:8s} {info}")
+    print(f"Wrote {output / 'SLANG.COM'} and SLANG.DAT")
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", choices=("zxn", "x1"), default="zxn")
+    parser.add_argument("--host", choices=("zxn", "x1", "msx"), default="zxn")
     parser.add_argument("--assembler")
-    parser.add_argument("--output", help="default: build (zxn), build/x1 (x1)")
+    parser.add_argument("--output", help="default: build (zxn), build/x1 (x1), build/msx (msx)")
     parser.add_argument("--include", type=Path,
                         help="x1: SLANG's include/ for the built libraries (default: $SLANG_INCLUDE, else "
                              "beside the runtime, else $SLANG_HOME/include)")
     parser.add_argument("--runtime", type=Path,
                         help="SLANG-compiler runtime directory (default: $SLANG_RUNTIME, else $SLANG_HOME/runtime)")
     args = parser.parse_args(argv)
-    if args.host == "x1":
+    if args.host == "msx":
+        build_msx(find_assembler(args.assembler), Path(args.output or ROOT / "build/msx").resolve(), args.runtime)
+    elif args.host == "x1":
         build_x1(find_assembler(args.assembler), Path(args.output or ROOT / "build/x1").resolve(), args.runtime,
                  args.include)
     else:

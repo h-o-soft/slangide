@@ -425,6 +425,35 @@ MAIN()
         self.assertEqual(screen[0], "000001111111111111111122222222333557BF754332222111110000000000000000000"
                                     "00000000")
 
+    def test_the_runtime_reaches_a_label(self):
+        # a runtime piece uses the program's name (libx1_arkos: JP
+        # !ARKOS_BASE + $0C for ARKOS_BGM_RESUME): a #ASM label, or an EQU
+        # of one, is linked as slangc links it (+ $0C added); here a stand-in
+        # for the player sets R and returns
+        player = """ DS 12
+ LD HL,7
+ LD (_V_R),HL
+ RET
+"""
+        for form, asm in (("label", "ARKOS_BASE:\n" + player),
+                          ("EQU", "PLAYER:\n" + player + "ARKOS_BASE EQU PLAYER\n")):
+            with self.subTest(form):
+                (self.home / "SOURCE.COM").unlink(missing_ok=True)
+                screen = self.same_as_slangc(crlf("VAR R;\nMAIN()\nBEGIN\n  ARKOS_BGM_RESUME();\n"
+                                                  "  PRINT(R, /);\nEND;\n#ASM\n" + asm + "#END\n"))
+                self.assertEqual(screen[0], "7")
+
+    def test_the_runtime_reaches_no_other_name(self):
+        # not defined, a VAR, a CONST ASM (slang's examples write CONST ASM
+        # ARKOS_BASE = $8000; the IDE does not link it): refused at the link
+        for first in ("", "VAR ARKOS_BASE;\n", "CONST ASM ARKOS_BASE = $8000;\n"):
+            with self.subTest(first):
+                self.start(crlf(first + "MAIN()\nBEGIN\n  ARKOS_BGM_RESUME();\nEND;\n"))
+                self.cmd("C")
+                with self.assertRaises(AssertionError):
+                    self.wait_editor(COMPILE_STEPS)
+                self.assertIn("The runtime needs a function that is not defined", "\n".join(self.copy()))
+
     def test_a_const_of_a_runtime_name_with_a_caret(self):
         # CONST x = A^B (the library's A__B, a data label)
         screen = self.same_as_slangc(crlf("""CONST M = MAGIC^CX, L = [%M, %MAGIC^CX+2];

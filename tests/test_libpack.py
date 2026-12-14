@@ -120,6 +120,36 @@ class RuntimeRevision(unittest.TestCase):
                     build.check_zxn_runtime(temp)
 
 
+    def test_msx_runtime_before_the_vdp_stops_the_build(self):
+        # msx2's SLB takes libmsx_vdp and VDP_BLOAD (SLANG-compiler 7e19ea6:
+        # the samples MSX2VDP.SL, MSX2PIC.SL), with the exit's R#8 put back
+        # (VDPR8, 10259ca) and the key buffer emptied at the end (MSX2RESTORE,
+        # d0a2b10); a runtime without them is refused (the msx tests skip,
+        # saying so)
+        runtime = libpack.runtime_dir()
+        build.check_msx_runtime(runtime)
+        cases = {"no libmsx_vdp.asm": ("libmsx_vdp.asm", None),
+                 "no VDP_CIRCLE": ("libmsx_vdp.asm", ("; @name VDP_CIRCLE\n", "; @name OLD\n")),
+                 "no VDP_BLOAD": ("libmsx2_file.asm", ("; @name VDP_BLOAD\n", "; @name OLD\n")),
+                 "no VDPR8": ("libmsx_vdp.asm", ("VDPR8", "VDPOLD")),
+                 "no flush": ("libmsx2_base.asm", ("LD ($F3FA),HL\n", ""))}
+        for case, (file, change) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="runtime-") as temp:
+                copy = Path(temp) / "runtime"
+                shutil.copytree(runtime, copy)
+                path = copy / file
+                if change is None:
+                    path.unlink()
+                else:
+                    text = path.read_text(encoding="utf-8")
+                    self.assertIn(change[0], text)
+                    path.write_text(text.replace(change[0], change[1]), encoding="utf-8")
+                want = {"no VDPR8": "no VDPR8: the runtime is older than SLANG-compiler 10259ca",
+                        "no flush": r"MSX2RESTORE leaves the key buffer: the runtime is older than SLANG-compiler d0a2b10"
+                        }.get(case, "no VDP_CIRCLE: the runtime is older than SLANG-compiler 7e19ea6")
+                with self.assertRaisesRegex(SystemExit, want):
+                    build.check_msx_runtime(copy)
+
     def test_x1_runtime_before_the_fopen_fix_stops_the_build(self):
         # FOPEN puts FCB+14-15 to 0 (SLANG-compiler 768821d). The FOPEN the X1
         # pack takes must hold the clears; one without them (as before it) is
@@ -832,6 +862,25 @@ RET
         self.assertEqual(code[at + 16], 9)
         self.assertEqual(code[at + 18] | code[at + 19] << 8, place[init] + 16)
 
+    def test_an_init_code_ending_in_jp(self):
+        # RUNTIME_INIT CALLs each @init_code: one may end in a JP on to a
+        # routine that returns (slang's VDPWORK: JP VDPEXITHOOK); a JP that
+        # may not be taken, a JR, a RET with a condition, JP (HL) or no jump
+        # at the end are refused, as an end without RET was
+        library = self.pack_text("; @name U0\nRET\n"
+                                 "; @name U1\n; @calls U0\nLD A,1\nRET\n; @init_code\nLD A,2\nJP U0\n; @end_init\n")
+        slb = libpack.Slb(libpack.write_slb(library))
+        init = slb.piece(1)["init"]
+        code, place, _, inits, _ = libpack.link(slb, ["U1"], 0x8000, 0xC000, {}, {})
+        self.assertIn(place[init], inits)
+        at = place[init] - 0x8000
+        self.assertEqual(code[at:at + 3], bytes([0x3E, 2, 0xC3]))
+        self.assertEqual(code[at + 3] | code[at + 4] << 8, place[0])
+        for end in ("JP NZ,U0", "JR U0", "RET Z", "JP (HL)", "DB 0C9H"):
+            with self.subTest(end=end):
+                with self.assertRaisesRegex(libpack.PackError, "U1: @init_code must end in RET or JP to a label"):
+                    self.pack_text(f"; @name U0\nRET\n; @name U1\n; @calls U0\nRET\n; @init_code\nLD A,2\n{end}\n; @end_init\n")
+
     def test_works_align_not_a_power_of_2(self):
         with self.assertRaisesRegex(libpack.PackError, "works_align 3"):
             self.pack_text("; @name U1\n; @works BUF:4\n; @works_align 3\nLD HL,BUF\nRET\n")
@@ -1053,6 +1102,146 @@ RET
         exists = {f.name: [e.upper() for e in f.exists] for f in library.fragments}
         self.assertEqual(exists["D1"], ["NS__HELPER"])
         self.assertEqual(exists["D2"], [])
+
+    def test_works_of_a_namespace(self):
+        # (MSX's spdrv: '; @lib MSXSPDRV', '; @works sprite_page:1',
+        # MSXSPDRV.sprite_page in its code): NS.W is the work W, inside NS,
+        # bare inside NS, and from outside any namespace; the pack is made and
+        # the link puts W's address in each
+        library = self.pack_text(
+            "; @name NW\n; @lib NS\n; @works W1:1,W2:4\nRET\n"
+            "; @name N1\n; @lib NS\n; @calls NW\nLD A,(NS.W1)\nLD HL,NS.W2+1\nRET\n"
+            "; @name N2\n; @lib NS\n; @calls NW\nLD (W1),A\nRET\n"
+            "; @name D1\n; @calls NW\nLD HL,NS.W2\nRET\n")
+        for name in ("NW", "N1", "N2", "D1"):
+            self.assertIn(name, library.names)
+        self.assertEqual(sorted(w[0].upper() for w in library.works), ["W1", "W2"])
+        slb = libpack.Slb(libpack.write_slb(library))
+        code, place, works, _, _ = libpack.link(slb, ["N1", "N2", "D1"], 0x8000, 0xC000, {}, {})
+        w1 = next(v for k, v in works.items() if k.upper() == "W1")
+        w2 = next(v for k, v in works.items() if k.upper() == "W2")
+        word = lambda at: code[at - 0x8000] | code[at - 0x8000 + 1] << 8
+        at = {name: place[library.names[name][0]] for name in ("N1", "N2", "D1")}
+        self.assertEqual(word(at["N1"] + 1), w1)              # LD A,(W1)
+        self.assertEqual(word(at["N1"] + 4), w2 + 1)          # LD HL,W2+1
+        self.assertEqual(word(at["N2"] + 1), w1)              # LD (W1),A
+        self.assertEqual(word(at["D1"] + 1), w2)              # LD HL,W2
+
+    def test_a_work_declared_twice_with_two_sizes(self):
+        # (spdrv's sprite_attribute: 128 in SPDRV_WORK, 256 in SPDRV2_WORK):
+        # one work of the larger size, whichever is first, and a warning
+        for first, second in ((128, 256), (256, 128)):
+            with self.subTest(first=first):
+                library = self.pack_text(
+                    f"; @name U_A\n; @works W:{first}\nLD HL,W\nRET\n"
+                    f"; @name U_B\n; @works W:{second}\nLD HL,W\nRET\n")
+                self.assertEqual([(w[0].upper(), w[1]) for w in library.works], [("W", 256)])
+                self.assertTrue(any(w.startswith("@works W:") and "largest" in w for w in library.warnings),
+                                library.warnings)
+        library = self.pack_text("; @name U_A\n; @works W:8\nRET\n; @name U_B\n; @works W:8\nRET\n")
+        self.assertFalse([w for w in library.warnings if w.startswith("@works")])
+
+    def test_a_label_two_fragments_define(self):
+        # (spdrv's vram_sprite_attribute1 EQU in SPDRV_INITIALIZE and
+        # SPDRV2_INITIALIZE, two values in one namespace): the later
+        # fragment and what calls it are left out; the pack is made
+        library = self.pack_text(
+            "; @name U_A\n; @lib NS\nK EQU 1\nLD A,K\nRET\n"
+            "; @name U_B\n; @lib NS\nK EQU 2\nLD A,K\nRET\n"
+            "; @name U_C\n; @calls U_B\nCALL U_B\nRET\n"
+            "; @name U_D\nRET\n")
+        self.assertIn("U_A", library.names)
+        self.assertIn("U_D", library.names)
+        self.assertNotIn("U_B", library.names)
+        self.assertNotIn("U_C", library.names)
+        fragments = libpack.load_library(Path(self.temp_runtime(
+            "; @name U_A\n; @lib NS\nK EQU 1\nRET\n; @name U_B\n; @lib NS\nK EQU 2\nRET\n")), ("T.ASM",), None, {})
+        self.assertEqual(libpack.broken_fragments(fragments),
+                         {"U_B": "NS__K is also defined by U_A"})
+
+    def test_a_label_whose_first_owner_is_left_out(self):
+        # the first to define K is left out for its own reason (a name nothing
+        # defines): the second keeps K, and what calls it stays
+        fragments = libpack.load_library(Path(self.temp_runtime(
+            "; @name U_A\n; @lib NS\nK EQU 1\nLD HL,UNKNOWN\nRET\n"
+            "; @name U_B\n; @lib NS\nK EQU 2\nLD A,K\nRET\n"
+            "; @name U_C\n; @calls U_B\nCALL U_B\nRET\n")), ("T.ASM",), None, {})
+        self.assertEqual(libpack.broken_fragments(fragments), {"U_A": "UNKNOWN is not defined"})
+
+    def test_a_fragment_left_out_for_one_label_keeps_none_of_its_others(self):
+        # U_B is left out for K (U_A's): its AUX does not keep U_C's AUX out,
+        # nor U_D, which calls U_C
+        fragments = libpack.load_library(Path(self.temp_runtime(
+            "; @name U_A\n; @lib NS\nK EQU 1\nRET\n"
+            "; @name U_B\n; @lib NS\nK EQU 2\nAUX EQU 3\nRET\n"
+            "; @name U_C\n; @lib NS\nAUX EQU 4\nRET\n"
+            "; @name U_D\n; @calls U_C\nCALL U_C\nRET\n")), ("T.ASM",), None, {})
+        self.assertEqual(libpack.broken_fragments(fragments), {"U_B": "NS__K is also defined by U_A"})
+
+    def test_a_work_of_one_namespace_named_from_another_with_the_name(self):
+        # NS1's work W written NS1.W in NS2, which has a W EQU of its own: the
+        # work's address, not NS2's 7
+        library = self.pack_text(
+            "; @name N1\n; @lib NS1\n; @works W:8\nRET\n"
+            "; @name N2\n; @lib NS2\n; @calls N1\nW EQU 7\nLD HL,NS1.W\nLD DE,W\nRET\n")
+        code = {f.name: [l.strip() for l in f.code if l.strip()] for f in library.fragments}
+        self.assertIn("LD HL,W", code["N2"])
+        self.assertIn("LD DE,NS2__W", code["N2"])
+        slb = libpack.Slb(libpack.write_slb(library))
+        linked, place, works, _, _ = libpack.link(slb, ["N2"], 0x8000, 0xC000, {}, {})
+        w = next(v for k, v in works.items() if k.upper() == "W")
+        at = place[library.names["N2"][0]] - 0x8000
+        self.assertEqual(linked[at + 1] | linked[at + 2] << 8, w)
+        self.assertEqual(linked[at + 4] | linked[at + 5] << 8, 7)
+
+    def test_a_work_of_a_namespace_and_a_name_outside_any(self):
+        # NS1's work W and a W EQU 7 outside any namespace: NS1.W is not
+        # resolved to that W (it would load 7); the fragment is left out, as
+        # before NS.W was read
+        library = self.pack_text(
+            "; @name N1\n; @lib NS1\n; @works W:8\nRET\n"
+            "; @name D0\nW EQU 7\nRET\n"
+            "; @name N2\n; @lib NS2\n; @calls N1\nLD HL,NS1.W\nRET\n")
+        self.assertIn("N1", library.names)
+        self.assertIn("D0", library.names)
+        self.assertNotIn("N2", library.names)
+
+    def test_a_work_of_a_namespace_and_an_entry_of_another(self):
+        # NS1's work W and a fragment (entry) named W in NS2: NS1.W is not
+        # resolved to the entry (it would load a code address)
+        library = self.pack_text(
+            "; @name NW\n; @lib NS1\n; @works W:8\nRET\n"
+            "; @name W\n; @lib NS2\nRET\n"
+            "; @name USE\n; @calls NW\nLD HL,NS1.W\nRET\n")
+        self.assertIn("NW", library.names)
+        self.assertNotIn("USE", library.names)
+
+    def test_a_work_of_a_namespace_and_a_name_made_by_flattening(self):
+        # NS1's work NS2__K and NS2's K EQU 7, which becomes NS2__K: NS1.NS2__K
+        # is not resolved to it (it would load 7); the fragment is left out
+        library = self.pack_text(
+            "; @name N1\n; @lib NS1\n; @works NS2__K:8\nRET\n"
+            "; @name N2\n; @lib NS2\nK EQU 7\nRET\n"
+            "; @name USE\n; @calls N1\n; @calls N2\nLD HL,NS1.NS2__K\nRET\n")
+        self.assertIn("N1", library.names)
+        self.assertIn("N2", library.names)
+        self.assertNotIn("USE", library.names)
+
+    def test_a_work_of_a_namespace_and_a_promoted_local(self):
+        # NS1's work G__L and G's local .L written G.L elsewhere, which becomes
+        # the label G__L: NS1.G__L is not resolved to it
+        library = self.pack_text(
+            "; @name N1\n; @lib NS1\n; @works G__L:8\nRET\n"
+            "; @name G\n.L:\nRET\n"
+            "; @name USE\n; @calls N1\n; @calls G\nJP G.L\nLD HL,NS1.G__L\nRET\n")
+        self.assertIn("G", library.names)
+        self.assertNotIn("USE", library.names)
+
+    def temp_runtime(self, source):
+        temp = tempfile.TemporaryDirectory(prefix="libpack-dup-")
+        self.addCleanup(temp.cleanup)
+        (Path(temp.name) / "T.ASM").write_text(source, encoding="utf-8")
+        return temp.name
 
     def test_a_local_in_the_init_code_is_its_own(self):
         # PRIMARY.again is named elsewhere; @init_code has

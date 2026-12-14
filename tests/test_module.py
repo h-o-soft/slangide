@@ -421,6 +421,25 @@ class ModuleErrors(CompilerMachine):
             self.assertFalse(run.compiled, text)
             self.assertEqual(errors(run), [(line, "MAIN() or a function the runtime calls is in a #MODULE")], text)
 
+    def test_runtime_names_at_labels_only_without_modules(self):
+        # the runtime's VSYNC_PROC (ZXN_SETIM2) may be a #ASM label or EQU of
+        # the program, as in slangc; with a #MODULE in the text, a function
+        # only, as before: an EQU after a module may name a label in it
+        # (VSYNC_PROC EQU ENTRY), which the module checks do not follow
+        module = "#MODULE $A000 PAGE 40\nW()\nBEGIN\n#ASM\nENTRY: RET\n#END\nEND;\n#END\n"
+        main = "MAIN() BEGIN ZXN_SETIM2($8000, 0, 0); END;\n"
+        for text, compiled in ((main + "#ASM\nVSYNC_PROC: RET\n#END\n", True),
+                               (main + "#ASM\nV: RET\nVSYNC_PROC EQU V\n#END\n", True),
+                               (main + module + "#ASM\nVSYNC_PROC EQU ENTRY\n#END\n", False),
+                               (main + module + "#ASM\nVSYNC_PROC: RET\n#END\n", False)):
+            with self.subTest(text):
+                self.power_on()
+                run = self.compile_run(text)
+                self.assertEqual(run.compiled, compiled, run.screen)
+                if not compiled:
+                    self.assertIn("The runtime needs a function that is not defined",
+                                  [message for _, message in errors(run)])
+
     def test_machine_at_a_module_label(self):
         # MACHINE f:label with the label in a module's #ASM:
         # f is that module's (for VSYNC_PROC and the same-window check; a

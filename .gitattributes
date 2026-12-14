@@ -8,3 +8,8 @@ samples-x1/ARKOS.TXT -text
 samples/ARKOS.TXT -text
 # PCM.SL's sounds (samples/): raw 8-bit samples, never converted
 samples/*.PCM binary
+# The MSX samples (samples-msx/): bytes as written (CR LF), never converted
+samples-msx/*.SL -text
+samples-msx/*.LIB -text
+samples-msx/*.BAT -text
+samples-msx/*.SC5 binary

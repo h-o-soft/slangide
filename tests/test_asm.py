@@ -123,6 +123,29 @@ class A1Expressions(Asm):
         self.assertTrue(compiled, screen)
         self.assertEqual(self.code(BLOCK, len(expected)).hex(), expected.hex())
 
+    def test_binary_0b_as_ailz80asm(self):
+        # 0b0101 (slang's examples/MSXSPDRV2.SL) as AILZ80ASM reads it: "0b"
+        # or "0B" and more after it, "_" skipped; a last H makes the number
+        # hexadecimal (0b1H, 0B0H, 0bAh); "0b" alone is 0 (the B suffix)
+        lines = ["DB 0b0101", "DB 0B11", "DB 0b1H", "DB 0B0H", "DB 0b", "DB 0bAh", "DB 0b_0101",
+                 "DW 0b1111000011110000", "DW 0b11111111111111111", "DB 0b1+1", "DW 0B1H+0b10",
+                 "DB %0101", "DB 0101B", "DB 0FFH", "LD A,0b11"]
+        expected = self.ailz80asm(lines)
+        compiled, screen = self.compile_code("#ASM\n" + "".join(f" {l}\n" for l in lines)
+                                             + "#END\nMAIN() BEGIN END;\n")
+        self.assertTrue(compiled, screen)
+        self.assertEqual(self.code(BLOCK, len(expected)).hex(), expected.hex())
+
+    def test_binary_0b_refused_as_ailz80asm(self):
+        bad = ["0b2", "0b0101b", "0B1B"]
+        for number in bad:
+            with self.assertRaises(subprocess.CalledProcessError, msg=number):
+                self.ailz80asm([f"DB {number}"])
+        run = self.compile_run("MAIN()\nBEGIN\n#ASM\n" + "".join(f" DB {n}\n" for n in bad)
+                               + " DB 0b01\n#END\nEND;\n")
+        self.assertFalse(run.compiled)
+        self.assertEqual([line for line, _ in errors(run)], [4, 5, 6])
+
 
 class A2Names(Asm):
     def test_names_from_asm_as_slangc(self):

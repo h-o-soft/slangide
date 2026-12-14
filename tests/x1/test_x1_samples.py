@@ -15,7 +15,11 @@ import hashlib
 from pathlib import Path
 import re
 import subprocess
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # tests/ (sample_code), also as tests.x1...
+from sample_code import code_only  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLES = ROOT / "samples-x1"
@@ -65,61 +69,6 @@ ORIGINALS = {
     "SLCOPY.SL": ("ae3ad3aeb2ceb25ae6b8d26bb7bf6a05c263b77de39bf00367b20c677625a58b",
                  "c0e05e45b5857e2a41ea7f6298ad5a3fd1adc168df79e7f6771f45f7df79392d"),
 }
-
-
-def code_only(data):
-    """The bytes outside comments, line ends as LF: // to the line's end and
-    /* */ (SLANG), ; to the line's end between #ASM and #END; quoted text kept.
-    A comment leaves its marks (//, /**/ without its lines, ;): a comment
-    put inside a token still shows."""
-    out = bytearray()
-    in_block = in_asm = False
-    for line in data.replace(b"\r\n", b"\n").split(b"\n"):
-        head = line.strip().upper()
-        if not in_block and head.startswith(b"#ASM"):
-            in_asm = True
-        elif in_asm and head.startswith(b"#END"):
-            in_asm = False
-            out += line + b"\n"
-            continue
-        i, n, quote = 0, len(line), None
-        while i < n:
-            c = line[i:i + 1]
-            if in_block:
-                if line[i:i + 2] == b"*/":
-                    in_block = False
-                    out += b"*/"
-                    i += 2
-                else:
-                    i += 1
-                continue
-            if quote:
-                out += c
-                if c == quote:
-                    quote = None
-                i += 1
-                continue
-            if c in (b'"', b"'"):
-                quote = c
-                out += c
-                i += 1
-                continue
-            if in_asm and c == b";":
-                out += b";"
-                break
-            if not in_asm and line[i:i + 2] == b"//":
-                out += b"//"
-                break
-            if not in_asm and line[i:i + 2] == b"/*":
-                in_block = True
-                out += b"/*"
-                i += 2
-                continue
-            out += c
-            i += 1
-        if not in_block:
-            out += b"\n"
-    return bytes(out)
 
 
 # Code changed from the originals (code_only's lines, comments as their
@@ -190,15 +139,6 @@ class X1Samples(unittest.TestCase):
         readme = (SAMPLES / "README.md").read_text(encoding="utf-8")
         for name, (whole, _) in ORIGINALS.items():
             self.assertRegex(readme, rf"\| {re.escape(name)} \|[^\n]*\| {whole} \|")
-
-    def test_code_only_sees_code_not_comments(self):
-        base = b"MAIN() // a\r\nBEGIN /* b\r\n c */ PRINT(\"//\", \'/\');\r\n#ASM\r\n LD A,\';\' ; d\r\n#END\r\nEND;\r\n"
-        self.assertEqual(code_only(base), code_only(base.replace(b"a", b"x").replace(b" c ", b" y ").replace(b"; d", b"; z")))
-        self.assertNotEqual(code_only(base), code_only(base.replace(b"MAIN", b"MAIM")))
-        self.assertNotEqual(code_only(base), code_only(base.replace(b"\"//\"", b"\"/\"")))
-        self.assertNotEqual(code_only(base), code_only(base.replace(b"\';\'", b"\':\'")))
-        self.assertNotEqual(code_only(base), code_only(base.replace(b"BEGIN", b"BE/**/GIN")))   #
-        self.assertEqual(code_only(base), code_only(base.replace(b" c */", b" c\r\n more */")))
 
     def test_musics_files(self):
         # MUSIC.SL's files: the song, the effects and the licence as the Next's

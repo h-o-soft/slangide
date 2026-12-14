@@ -1,6 +1,6 @@
 # SLANG IDE
 
-**8 ビットパソコン実機単体で、SLANG プログラムの編集・即時実行・実行ファイル化まで完結する開発環境です。** ZX Spectrum Next と Sharp X1（X1turbo）に対応しています。
+**8 ビットパソコン実機単体で、SLANG プログラムの編集・即時実行・実行ファイル化まで完結する開発環境です。** ZX Spectrum Next と Sharp X1（X1turbo）に対応しています。MSX（MSX2 以降）向けには、MSX-DOS 2／Nextor のコマンドラインで使うコンパイラを用意しています。
 
 English: [README.en.md](README.en.md)
 
@@ -25,15 +25,17 @@ SLANG IDE は、実機上でそのまま動作するエディタ兼コンパイ�
 |---|---|---|---|---|
 | ZX Spectrum Next | NextZXOS | NEX | `SLANGIDE-<バージョン>.zip` | [manual/README.md](manual/README.md) |
 | X1（X1turbo） | LSX-Dodgers 1.62c 以降 | COM | `SLANGIDE-X1-<バージョン>.zip` | [manual-x1/README.md](manual-x1/README.md) |
+| MSX（MSX2 以降。コマンドラインのコンパイラのみ） | MSX-DOS 2・Nextor | COM | `SLANGIDE-MSX-<バージョン>.zip` | [manual-msx/README.md](manual-msx/README.md) |
 
-エディタ・コンパイラ・ファイラーの操作方法および SLANG の言語仕様は両機種で共通です。機種固有の詳細は各マニュアルを参照してください。主な違いは次のとおりです。
+エディタ・コンパイラ・ファイラーの操作方法および SLANG の言語仕様は Next 版と X1 版で共通です。MSX 版にはエディタがなく、MSX-DOS 2／Nextor のコマンドラインで `SLANG HOGE` と入力して `HOGE.SL` から `HOGE.COM` を作ります（コンパイラと言語仕様は共通）。機種固有の詳細は各マニュアルを参照してください。主な違いは次のとおりです。
 
 - **コマンドキー**: Next 版は `EXTEND` + 文字キー（例：`EXTEND R` で実行）、X1 版は `ESC` + 文字キー（例：`ESC R` で実行）。
 - **動作要件**:
   - Next 版: ZX Spectrum Next（コア 3.1.10 以上、NextZXOS 2.08 以上）と書き込み可能な SD カード。
   - X1 版: X1turbo、LSX-Dodgers 1.62c 以降（配布物は 1.64）、EMM（512KB）または HDD（EMM が 320KB などで小さいときも HDD で動く）。
-- **ライブラリ**: Next 版は Next 固有機能（スプライト、タイルマップ、Layer 2、AY サウンド、PCM、DMA など）向けの関数を内蔵しています。X1 版は X1 の画面（テキスト・PCG・グラフィック）やサウンドを扱う関数およびライブラリ（`.LIB`）を同梱しています。
-- **マニュアル**: Next 版は日本語と英語、X1 版は日本語のみです。
+  - MSX 版: MSX2 以降、MSX-DOS 2 または Nextor、メモリマッパー。
+- **ライブラリ**: Next 版は Next 固有機能（スプライト、タイルマップ、Layer 2、AY サウンド、PCM、DMA など）向けの関数を内蔵しています。X1 版は X1 の画面（テキスト・PCG・グラフィック）やサウンドを扱う関数およびライブラリ（`.LIB`）を同梱しています。MSX 版は PC 版の SLANG コンパイラの環境 `msx2` と同じ関数（MSX2 の VDP、PSG、スプライトドライバなど）を使えます。
+- **マニュアル**: Next 版は日本語と英語、X1 版と MSX 版は日本語のみです。
 
 ## X1 版と LSX-Dodgers について
 
@@ -55,7 +57,7 @@ SLANG IDE は、実機上でそのまま動作するエディタ兼コンパイ�
 ## 連絡先・ダウンロード
 
 - 不具合報告や質問は GitHub の Issue までお願いします。
-- 最新版の配布 ZIP は [GitHub Releases](https://github.com/h-o-soft/slangide/releases/latest) で公開しています（Next 版と X1 版の 2 種類）。
+- 最新版の配布 ZIP は [GitHub Releases](https://github.com/h-o-soft/slangide/releases/latest) で公開しています（Next 版・X1 版・MSX 版の 3 種類）。
 - 変更履歴: [dist/CHANGES.md](dist/CHANGES.md)
 - リポジトリ: https://github.com/h-o-soft/slangide
 - ビルド方法・テスト方法（開発者向け）: [docs/development.md](docs/development.md)

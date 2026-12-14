@@ -47,7 +47,22 @@ class Targets(unittest.TestCase):
             elif op == "DS":
                 count += int(args)
         rows.append(count - 1)                  # the last row, then the end mark DB 0
-        self.assertEqual(rows, [size] * len(targets.rows()))
+        listed = [row for row in targets.rows()   # (a row of another host with "elsewhere":
+                  if row["host"] == "zxn" or row.get("elsewhere", True) is not False]   #  false: not there)
+        self.assertEqual(rows, [size] * len(listed))
+
+    def test_a_row_not_elsewhere(self):
+        # "elsewhere": false: only in its own host's table (a host added after
+        # the others' IDE was released keeps their bytes)
+        rows = [{"name": "a", "host": "zxn", "org": "8000", "limit": "FD00", "work": "D000",
+                 "iysize": "0100", "stacktop": "E000", "env_type": 6, "os_type": 5},
+                {"name": "b", "host": "msx", "elsewhere": False, "org": "0100", "limit": "D000",
+                 "work": "A000", "iysize": "0100", "stacktop": "D000", "env_type": 3, "os_type": 2}]
+        with tempfile.TemporaryDirectory() as temp:
+            table = Path(temp) / "t.json"
+            table.write_text(json.dumps({"targets": rows}), encoding="utf-8")
+            self.assertNotIn('"b"', targets.inc_text("zxn", table))
+            self.assertIn('"b"', targets.inc_text("msx", table))
 
     def test_refused(self):
         good = {"name": "a", "host": "zxn", "org": "8000", "limit": "FD00", "work": "D000",

@@ -1148,7 +1148,7 @@ A_PRIMARY_3:
  POP HL
  LD DE,0
  RET
-; A number: 123, 0FFH, 1010B, $FF, 0xFF (and %101 above).
+; A number: 123, 0FFH, 1010B, 0b1010, $FF, 0xFF (and %101 above).
 A_PRIMARY_NUM:
  LD HL,(A_PTR)
  LD A,(HL)
@@ -1194,6 +1194,10 @@ A_NUM_SCANNED:
  LD C,16
  CP 'H'
  JR Z,A_NUM_END
+ CALL A_NUM_0B
+ RET NC
+ LD A,(HL)                      ; (the last character again)
+ CALL C_UPPER
  LD C,2                         ; 1010B
  CP 'B'
  JR Z,A_NUM_END
@@ -1230,6 +1234,54 @@ A_DIGITS_NEXT:
  JR A_DIGITS_NEXT
 A_DIGITS_END:
  LD DE,0
+ RET
+; DE = a number's first character, HL = its last (not H or h). A binary
+; number 0b0101 -> NC, HL = its value, DE = 0; anything else -> CF, DE and
+; HL kept. As AILZ80ASM: the number is "0b" or "0B" and at least one more
+; character; "_" is skipped; a character other than 0, 1 or "_" is
+; A_SYNTAX. Not binary here: one ending in H (0b1H is B1H, the caller's
+; hexadecimal), and "0b" alone (0 with the B suffix, the caller's).
+A_NUM_0B:
+ LD A,(DE)
+ CP '0'
+ SCF
+ RET NZ
+ PUSH DE
+ INC DE
+ LD A,(DE)
+ CALL C_UPPER
+ CP 'B'
+ JR NZ,A_NUM_0B_NOT
+ PUSH HL
+ OR A
+ SBC HL,DE
+ POP HL
+ JR Z,A_NUM_0B_NOT              ; "0b" alone
+ INC HL
+ LD (A_TMP),HL                  ; after the last
+ POP AF                         ; (the first character's place)
+ LD HL,0
+A_NUM_0B_NEXT:
+ INC DE
+ PUSH HL
+ LD HL,(A_TMP)
+ OR A
+ SBC HL,DE
+ POP HL
+ JR Z,A_DIGITS_END
+ LD A,(DE)
+ CP '_'
+ JR Z,A_NUM_0B_NEXT
+ SUB '0'
+ CP 2
+ JP NC,A_SYNTAX
+ ADD HL,HL
+ OR L
+ LD L,A
+ JR A_NUM_0B_NEXT
+A_NUM_0B_NOT:
+ POP DE
+ SCF
  RET
 A_PRIMARY_NAME:
  CALL A_WORD

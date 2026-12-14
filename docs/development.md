@@ -17,11 +17,11 @@ SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集�
 
 - Python 3.9 以降（標準ライブラリのみ）
 - AILZ80ASM 1.0.31（https://github.com/AILight/AILZ80ASM 。環境変数 `AILZ80ASM`、`--assembler` オプション、または `PATH` で指定）
-- SLANG-compiler（https://github.com/h-o-soft/SLANG-compiler ）のチェックアウト。IDE のランタイムはその `runtime/` から生成する。現行の基準コミットは `main` の `6505f0f`。配置先を環境変数 `SLANG_HOME` で指定する（未設定の場合、ビルドツールもテストもエラーで停止する）。
+- SLANG-compiler（https://github.com/h-o-soft/SLANG-compiler ）のチェックアウト。IDE のランタイムはその `runtime/` から生成する。現行の基準コミットは `main` の `d0a2b10`。配置先を環境変数 `SLANG_HOME` で指定する（未設定の場合、ビルドツールもテストもエラーで停止する）。
 
   ```sh
   git clone https://github.com/h-o-soft/SLANG-compiler
-  git -C SLANG-compiler checkout 6505f0f
+  git -C SLANG-compiler checkout d0a2b10
   export SLANG_HOME=$PWD/SLANG-compiler
   ```
 
@@ -37,9 +37,10 @@ SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集�
   - 同じく X1 版のビルドは、IDE 内で実行するプログラムが取り込む断片（IDE が差し替える `SLANGINIT`・`sGETL` を除く）が `(0001H)` を読む場合、`<断片名> reads 0001H, which is the IDE's gate while a program runs` で停止する。IDE 内での実行中、`0001H` は IDE の復帰ゲートを指すため、そこから LSX-Dodgers の作業領域を求めると誤る（`lib/x1_ide.asm`）。
 
 - テスト実行時に追加で必要なもの:
-  - 同一チェックアウトからビルドした `slangc` および `slangbuild`（`6505f0f` は .NET 10 SDK を用い、`$SLANG_HOME` で `dotnet build -c Release` を実行する。テストは `bin/Release/net*/` の新しい方を使用する）。IDE の出力と比較する基準として用いる。環境変数 `SLANGC` で別の `slangc` を指定することもできる。
+  - 同一チェックアウトからビルドした `slangc` および `slangbuild`（`d0a2b10` は .NET 10 SDK を用い、`$SLANG_HOME` で `dotnet build -c Release` を実行する。テストは `bin/Release/net*/` の新しい方を使用する）。IDE の出力と比較する基準として用いる。環境変数 `SLANGC` で別の `slangc` を指定することもできる。
   - C コンパイラ（既定は `cc`、環境変数 `CC` で変更可能）。テスト用エミュレータ `tests/machine.c` のビルドに使用する。
 - CSpect で動作確認する場合のみ: CSpect 本体と NextZXOS の SD カードイメージ（`docs/emulator-check.md`、配置先は環境変数 `ZXN`）。
+- MSX のテスト（`tests/msx/`）を実行する場合のみ: openMSX（Ubuntu では `sudo apt install openmsx`、または環境変数 `OPENMSX`）と、`python3 tools/msx/setup.py` で取ってくる C-BIOS＋Nextor の一式（リポジトリの外の `~/.cache/slangide/msx`。`docs/msx-emulator.md`）。無い場合、MSX のテストはスキップされる。
 
 ## ビルド
 
@@ -62,7 +63,8 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/bu
 - 各コンポーネントは `INCLUDE "layout.inc"` や `INCLUDE "host/..."` のようにファイル名のみで参照し、`tools/build.py` がビルド出力フォルダ、`src/zxn`、`src` の順に検索する。`host/` のインクルードファイルは元のコード位置へそのまま展開されるため、配置順を変更すると生成バイナリのバイト列が変化する。
 - コンポーネント内ではメモリウィンドウ等のアドレスを即値で記述せず、`layout.inc` のシンボル（`WIN_BASE`、`WIN_HI`、`TWIN6_*`、`CDATA_BASE`、`COMP_BASE`、`OVL_BASE`）を使用する。`build.py` がこれらが 8KB 境界に揃っているかを検証する。
 - ターゲット一覧は `targets/targets.json` で管理する（`docs/compiler.md` の「処理の流れ」0 番を参照）。
-- X1 版（開発中）: `src/x1/`（`layout.inc`、`kernel/`、`demo/`、`host/kapi_host.inc`）。`python3 tools/build.py --host x1` で `build/x1/SLANGIDE.COM` と `SLANGIDE.DAT` を生成する。テストは `tests/x1/`（X1 用テストエミュレータ `x1machine.c`）。詳細は `docs/x1.md`。
+- X1 版: `src/x1/`（`layout.inc`、`kernel/`、`demo/`、`host/kapi_host.inc`）。`python3 tools/build.py --host x1` で `build/x1/SLANGIDE.COM` と `SLANGIDE.DAT` を生成する。テストは `tests/x1/`（X1 用テストエミュレータ `x1machine.c`）。詳細は `docs/x1.md`。
+- MSX-DOS 2／Nextor 版コマンドラインコンパイラ: `src/msx/`（`layout.inc`、`kernel/`、`host/`、`compiler/CMX.ASM`）。`python3 tools/build.py --host msx` で `build/msx/SLANG.COM` と `SLANG.DAT` を生成する。slang の `msx2` が実行部を 0100H のまま実行する形式でない場合（`113ceb1` より古い）と、MSX2 の VDP の関数（`libmsx_vdp.asm`、`VDP_BLOAD`）が無い場合（`7e19ea6` より古い。`no VDP_CIRCLE: the runtime is older than SLANG-compiler 7e19ea6`）、終了時に R#8 を戻さない場合（`10259ca` より古い。`no VDPR8: the runtime is older than SLANG-compiler 10259ca`）、終了時にキーバッファを空にしない場合（`d0a2b10` より古い。`MSX2RESTORE leaves the key buffer: the runtime is older than SLANG-compiler d0a2b10`）は停止する。テストは `tests/msx/test_msx_cli.py`（MSX-DOS 2 のテスト用エミュレータ `msxmachine.c`）と `tests/msx/test_msx_emu.py` の M6〜M9。詳細は `docs/msx.md`。
 
 ## リファクタリング時のバイナリ一致検証
 
@@ -97,7 +99,7 @@ SLANGIDE_IMAGE_LOG=$PWD/build/before-images.jsonl python3 -B -m unittest discove
 
 ## 配布 ZIP の作成
 
-Next 用（既定）と X1 用（`--host x1`）の 2 種類を生成できる。
+Next 用（既定）、X1 用（`--host x1`）、MSX 用（`--host msx`）の 3 種類を生成できる。
 
 ```sh
 AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/dist.py
@@ -136,6 +138,21 @@ AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host x1 --ldsys ldsys_164.z
 - VHD は `ldhdd.py` の実行後に `\SLANGIDE` フォルダを 4 クラスタへ拡張する（`grow_folder`。理由は `docs/x1.md` の「配布」を参照）。
 - VHD は `ldhdd.py` が生成するため、同一コミットから作成しても完全に同一バイト列になるとは限らない（それ以外のファイルは再現性がある）。
 
+### MSX 用配布 ZIP
+
+```sh
+AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host msx
+```
+
+- 出力先: `build/dist/SLANGIDE-MSX-<バージョン>.zip` および `.sha256`。MSX 用ビルド中間物（`tools/build.py --host msx` の出力）は `build/dist/build-msx/` に置かれる。
+- 収録内容: `README.md`（`manual-msx/README.md` をそのまま配置）、`SAMPLES.md`（`samples-msx/README.md`）、`CHANGES.md`、`THIRD_PARTY_NOTICES.md`（`dist/msx/`）、ライセンスファイル 3 種（`dist/msx/notices.txt`）、`SLANGIDE/`（`SLANG.COM`・`SLANG.DAT`・`samples-msx/` のサンプル・サンプルが `#INCLUDE` するライブラリ・バッチファイル・`MSX_SAMPLE_DATA` の `PIC.SC5`）、`manual/`（言語の説明の参照先となる Next マニュアル）。
+- 後で MSX2+ への対応や MSX の IDE を足しても同じ ZIP に入れられるように、ZIP の名前とフォルダの名前には「MSX2」を入れない。
+- MSX 固有のチェック項目（以下のいずれかに該当するとエラーで停止する）:
+  - `manual-msx/README.md`・`samples-msx/README.md` にリポジトリ内へのリンクがある
+  - `SLANG.DAT` のヘッダ、または `SLANG.COM` の中の版の 8 バイトが `src/version.inc` と一致しない
+  - サンプルが `#INCLUDE` するファイルや `MSX_SAMPLE_DATA` が `samples-msx/` に無い、サンプルでもサンプルが読むファイルでもないファイルがある、名前が MSX-DOS の 8.3 の大文字でない、`SLANG.COM`・`SLANG.DAT` と同じ名前がある
+  - `dist/msx/notices.txt` のファイルが ZIP に無い、または README・`THIRD_PARTY_NOTICES.md` に名前が無い
+
 ### バージョン更新とリリース手順
 
 1. `src/version.inc` の `DB "n.n.n"` を更新する（起動画面のタイトルと配布 ZIP 名に反映される）。
@@ -157,6 +174,7 @@ AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host x1 --ldsys ldsys_164.z
   - `tests/vendor/`: superzazu/z80（Nicolas Allemand、MIT）。`tests/vendor/LICENSE` を参照。
   - `tools/font.py` および `tests/machine.c` のベースコードは、LSX-Dodgers Next（MIT）から流用した。
   - ビルドに使用する AILZ80ASM は、リポジトリにも配布 ZIP にも含めない。
+- NextDAW Pro（有償・第三者の製品）のファイル（プレイヤー・曲・効果音）は、リポジトリ・配布 ZIP・試験のいずれにも含めない。サンプル `NEXTDAW.SL` は、利用者が自分で置いたファイルを読む。試験（`tests/test_ndp.py`）は、プレイヤーと同じ入口の表を持ち、呼ばれた内容を記録するだけの「ふりをするプレイヤー」を試験の中でアセンブルして使う（NextDAW Pro のコードは一切使わない）。
 
 ## マニュアルの書き方
 

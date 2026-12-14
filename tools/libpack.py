@@ -74,10 +74,17 @@ ENV_FILES = {
            "liblsx_input.asm", "libx1_print.asm", "liblsx_file.asm", "libx1_pcg.asm",
            "libmag.asm", "libm8a.asm", "libx1_psg.asm", "libcompress.asm", "libsoroban.asm",
            "libx1_magic.asm", "libx1_arkos.asm", "libx1_banjo.asm"),
+    # slang's runtime/env/msx2.env: MSX-DOS 2 / Nextor (the command-line compiler, host msx)
+    "msx2": ("core.asm", "libfloat.asm", "libmsx2_base.asm", "liblsx_input.asm", "liblsx_print.asm",
+             "libmsx2_file.asm", "libmsx_psg.asm", "libmsx_iot.asm", "libcompress.asm",
+             "libsoroban.asm", "libmsx_grp.asm", "libmsx_spdrv.asm", "libmsx_vdp.asm"),
 }
 # The IDE's own fragments for an env's SLB (as OVERRIDE_FILE for zxn).
 KEEP_ORIGINALS = {"x1"}   # hosts whose stand-alone link takes NAME__ORIG (load_library)
-ENV_OVERRIDES = {"x1": ROOT / "lib/x1_ide.asm"}
+ENV_OVERRIDES = {"x1": ROOT / "lib/x1_ide.asm", "msx2": ROOT / "lib/msx_cli.asm"}
+# The IDE host whose layout an env's SLB is made for (src/<host>/layout.inc): the env's name
+# when they are the same.
+ENV_HOSTS = {"msx2": "msx"}
 
 
 def env_values(runtime, env):
@@ -663,13 +670,15 @@ def flatten_names(fragments):
     - NAME_SPACE_DEFAULT.X is X;
     - the fragments of '; @lib NS' are in namespace NS: their entries (the
       fragment's name, its aliases) keep their names, their other labels
-      become NS__X, also NS.X written elsewhere;
+      become NS__X, also NS.X written elsewhere; their @works keep their
+      plain names, and NS.W written anywhere is W;
     - a local label .L of label G written G.L elsewhere becomes G__L, and so
       do the other locals of G (a global label in their midst would start a
       new scope for the ones after it); other locals stay;
     - a hex number written with a letter first (EEC0H) is 0EEC0H.
     Nothing changes for a library without these (zxn)."""
     namespaces = {}                                  # NS -> {LABEL: new name}
+    works_of = set()                                 # (NS, W): NS's @works
     for f in fragments:
         ns = f.meta.get("lib")
         if not ns:
@@ -690,6 +699,10 @@ def flatten_names(fragments):
                 names[label.upper()] = f"{ns}__{label}"
         for name in own:                             # (its entries keep their names)
             names[name] = name if name != f.label.upper() else f.label
+        for item in f.meta.get("works", []):         # (its @works: NS.W is W; a work
+            work = item.partition(":")[0].strip()    #  keeps its plain name, as before)
+            names.setdefault(work.upper(), work)
+            works_of.add((ns.upper(), work.upper()))
     # locals written G.L somewhere
     wanted = set()
     for f in fragments:
@@ -725,6 +738,8 @@ def flatten_names(fragments):
                 if label and not label.startswith("."):
                     default_labels.add(label.upper())
 
+    works_written = []                               # NS.W met: (W, NS.W as written)
+
     def flat_global(g, ns):
         """G's name as flattened: in the namespace NS of the fragment that
         writes it, else the default namespace's G, else the one namespace
@@ -745,6 +760,9 @@ def flatten_names(fragments):
             if g.upper() == "NAME_SPACE_DEFAULT":
                 return "\x01" + l                   # (not the namespace's: kept as it is)
             if g.upper() in namespaces and l.upper() in namespaces[g.upper()]:
+                if (g.upper(), l.upper()) in works_of:      # (decided once every name is
+                    works_written.append((namespaces[g.upper()][l.upper()], m.group(0)))
+                    return f"\x02{len(works_written) - 1}\x03"  #  flattened: see below)
                 return namespaces[g.upper()][l.upper()]
             if (g.upper(), l.upper()) in wanted:
                 return f"{flat_global(g, ns)}__{l}"
@@ -777,6 +795,29 @@ def flatten_names(fragments):
             setattr(f, part, out)
         if (f.label.upper()) in ns:
             f.label = ns[f.label.upper()]
+    if not works_written:
+        return
+    # NS.W is the work W unless the assembler will see a label W too (any
+    # fragment's label as flattened, entry, alias or initializer): then it is
+    # left as written, not resolved, and the fragment is refused
+    seen = set()
+    for f in fragments:
+        seen.add(f.label.upper())
+        seen.update(a.upper() for a in f.meta.get("alias", []))
+        if f.init:
+            seen.add(f.label.upper() + "_INITIALIZE")
+        for raw in f.code + f.init:
+            label = parse_line(raw).label
+            if label and not label.startswith("."):
+                seen.add(label.upper())
+
+    def work(m):
+        w, written = works_written[int(m.group(1))]
+        return written if w.upper() in seen else w
+
+    for f in fragments:
+        f.code = [re.sub(r"\x02(\d+)\x03", work, raw) for raw in f.code]
+        f.init = [re.sub(r"\x02(\d+)\x03", work, raw) for raw in f.init]
 
 
 # --------------------------------------------------------------------------
@@ -1144,28 +1185,65 @@ def broken_fragments(fragments, refused=None, host="zxn"):
             for expr in line.operands + ([line.equ] if line.equ else []):
                 names.update(i.upper() for i in identifiers(expr))
         refs[f.name] = sorted(names)
-    changed = True
-    while changed:
-        changed = False
+    while True:
+        changed = True
+        while changed:
+            changed = False
+            for f in fragments:
+                if f.name in bad:
+                    continue
+                hit = next((r for r in refs[f.name] if f.name not in owners.get(r, {f.name})
+                            and owners[r] <= set(bad)), None)    # (every one that gives it goes)
+                if hit:
+                    bad[f.name] = f"uses {hit}"
+                    changed = True
+                    continue
+                for c in f.meta.get("calls", []):
+                    if c in bad or c.upper() in {b.upper() for b in bad}:
+                        bad[f.name] = f"calls {c}"
+                        changed = True
+                        break
+            for a, b in zip(fragments, fragments[1:]):        # (in the file's order, before any
+                if a.name not in bad and b.name in bad and a.file == b.file and fragment_falls(a):
+                    bad[a.name] = f"falls into {b.name}"    #  is left out)
+                    changed = True
+        # A label two of the fragments that stay define (as flattened: SPDRV's
+        # and SPDRV2's EQUs of one name in one namespace): the later one cannot
+        # be assembled with the earlier, and goes too; then again what that
+        # takes with it. (Among the ones that stay: one left out for its own
+        # reason does not keep a name from another.)
+        first, again = {}, False
         for f in fragments:
             if f.name in bad:
                 continue
-            hit = next((r for r in refs[f.name] if f.name not in owners.get(r, {f.name})
-                        and owners[r] <= set(bad)), None)    # (every one that gives it goes)
-            if hit:
-                bad[f.name] = f"uses {hit}"
-                changed = True
+            labels = [label for label in (parse_line(raw).label for raw in f.code + f.init)
+                      if label and not label.startswith(".")]
+            clash = next((label for label in labels if first.get(label.upper(), f.name) != f.name), None)
+            if clash:                   # (left out: none of its labels is kept for it)
+                bad[f.name] = f"{clash} is also defined by {first[clash.upper()]}"
+                again = True
                 continue
-            for c in f.meta.get("calls", []):
-                if c in bad or c.upper() in {b.upper() for b in bad}:
-                    bad[f.name] = f"calls {c}"
-                    changed = True
-                    break
-        for a, b in zip(fragments, fragments[1:]):        # (in the file's order, before any
-            if a.name not in bad and b.name in bad and a.file == b.file and fragment_falls(a):
-                bad[a.name] = f"falls into {b.name}"    #  is left out)
-                changed = True
-    return bad
+            for label in labels:
+                first.setdefault(label.upper(), f.name)
+        if not again:
+            return bad
+
+
+def work_size_warnings(fragments):
+    """A @works name declared by two fragments with different sizes (or
+    alignments): classify keeps the largest; say so."""
+    sizes = {}
+    for fragment in fragments:
+        align = int(fragment.meta.get("works_align", "0") or 0)
+        for i, item in enumerate(fragment.meta.get("works", [])):
+            label, _, size = item.partition(":")
+            sizes.setdefault(label.strip().upper(), {}).setdefault(
+                (int(size), align if i == 0 else 0), []).append(fragment.name)
+    return [f"@works {name}: " + ", ".join(f"{size}" + (f" (aligned {a})" if a else "")
+                                            + f" in {'/'.join(names)}"
+                                            for (size, a), names in sorted(declared.items()))
+            + "; the largest is kept"
+            for name, declared in sorted(sizes.items()) if len(declared) > 1]
 
 
 def classify(asm, fragments, host="zxn"):
@@ -1174,7 +1252,7 @@ def classify(asm, fragments, host="zxn"):
     host: the layout.inc that gives the IDE's names (RT_*, RR_*)."""
     lay = layout(host)
     works = []
-    seen = set()
+    seen = {}                                        # NAME -> its index in works
     for fragment in fragments:
         items = fragment.meta.get("works", [])
         align = int(fragment.meta.get("works_align", "0") or 0)
@@ -1182,9 +1260,14 @@ def classify(asm, fragments, host="zxn"):
             raise PackError(f"{fragment.name}: @works_align {align}: not a power of 2 up to 256")
         for i, item in enumerate(items):
             label, _, size = item.partition(":")
+            this = (label.strip(), int(size), align if i == 0 else 0)
             if label.upper() not in seen:
-                seen.add(label.upper())
-                works.append((label.strip(), int(size), align if i == 0 else 0))
+                seen[label.upper()] = len(works)
+                works.append(this)
+            else:                                    # (declared again: the largest,
+                at = seen[label.upper()]             #  as either fragment may use it)
+                kept = works[at]
+                works[at] = (kept[0], max(kept[1], this[1]), max(kept[2], this[2]))
     defined = set()
     labels_of = {}
     for fragment in fragments:
@@ -1494,8 +1577,13 @@ def pack(runtime=None, assembler=None, files=LIBRARY_FILES, override=OVERRIDE_FI
         blocks = [Block(i, g) for i, g in enumerate(groups)]
         for fragment in fragments:
             if fragment.init:
-                if parse_line(fragment.init[-1]).mnemonic != "RET":
-                    raise PackError(f"{fragment.name}: @init_code must end in RET")
+                # RUNTIME_INIT CALLs each (as slangc): RET, or a JP on to a routine
+                # that returns (slang's VDPWORK ends in JP VDPEXITHOOK)
+                last = parse_line(fragment.init[-1])
+                if not (last.mnemonic == "RET" and not last.operands
+                        or last.mnemonic == "JP" and len(last.operands) == 1
+                        and not last.operands[0].startswith("(")):
+                    raise PackError(f"{fragment.name}: @init_code must end in RET or JP to a label")
                 blocks.append(Block(len(blocks), [], init_of=fragment))
         owner_block, owner_fragment = {}, {}
         for block in blocks:
@@ -1509,7 +1597,7 @@ def pack(runtime=None, assembler=None, files=LIBRARY_FILES, override=OVERRIDE_FI
                 owner_block[name.upper()] = block
                 owner_fragment[name.upper()] = fragment
         local_abs = {k for k in absolutes if "." in k}
-        refused, warnings = [], []
+        refused, warnings = [], work_size_warnings(fragments)
         results = list(ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 2).map(
             lambda b: pack_block(asm, b, absolutes, local_abs, owner_block, needed), blocks))
         for problems in results:
@@ -1680,7 +1768,8 @@ def pack_cached(cache_dir, runtime=None, assembler=None, files=LIBRARY_FILES,
     values = None
     if env is not None:
         files, override, values = ENV_FILES[env], ENV_OVERRIDES[env], env_values(runtime, env)
-    inputs = [Path(__file__), ROOT / "src" / (env or "zxn") / "layout.inc"] + [runtime / f for f in files] + \
+    host = ENV_HOSTS.get(env, env) if env else "zxn"
+    inputs = [Path(__file__), ROOT / "src" / host / "layout.inc"] + [runtime / f for f in files] + \
         ([override] if override else [])
     for path in inputs:
         digest.update(path.read_bytes())
@@ -1692,7 +1781,7 @@ def pack_cached(cache_dir, runtime=None, assembler=None, files=LIBRARY_FILES,
         return pickle.loads(cache.read_bytes())     # it is not one this code reads: pack again)
     except Exception:
         pass
-    library = pack(runtime, assembler, files, override, env=values, host=env or "zxn")
+    library = pack(runtime, assembler, files, override, env=values, host=host)
     cache.parent.mkdir(parents=True, exist_ok=True)
     for old in cache.parent.glob(f"{prefix}*.pickle"):
         if old != cache and (env or not old.name.startswith(tuple(f"libpack-{e}-" for e in ENV_FILES))):
@@ -2344,7 +2433,7 @@ def main(argv):
         elif args.env:
             runtime = args.runtime or runtime_dir()
             library = pack(runtime, args.assembler, ENV_FILES[args.env], ENV_OVERRIDES[args.env],
-                           env=env_values(runtime, args.env), host=args.env)
+                           env=env_values(runtime, args.env), host=ENV_HOSTS.get(args.env, args.env))
         else:
             library = (pack_cached(args.cache, args.runtime, args.assembler) if args.cache else
                        pack(args.runtime, args.assembler))

@@ -18,23 +18,7 @@ EM_HEAD_SIZE    EQU 00600H          ; 0-5FFH: the IDE's (the magic, then 0): whe
 EM_STEP         EQU 512             ; size measured in these steps (as LSX)
 EM_MAX_HI       EQU 010H            ; measured up to 1MB (address bits 16-23 below this)
 
-; The pages the storage has, in order (n = 0, 1, ...). build.py checks that
-; none is twice and that they fit.
-EM_PAGES:
- DB PG_DEMO, PG_DATA, PG_COMP0, PG_COMP1
- DB PG_TEXT, PG_TEXT+1, PG_TEXT+2, PG_TEXT+3, PG_TEXT+4, PG_TEXT+5, PG_TEXT+6, PG_TEXT+7
- DB PG_EDIT0, PG_EDIT1, PG_EX1, PG_LINES, PG_MAP, PG_FILER   ; (EX1)
- DB PG_COMP2, PG_COMP3, PG_COMP4, PG_COMPX           ; the compiler
- DB PG_SLB0, PG_SLB0+1, PG_SLB0+2, PG_SLB0+3, PG_SLB0+4
- DB PG_INC, PG_INC+1, PG_INC+2, PG_INC+3, PG_ASMFIX
- DB PG_OUT0, PG_OUT0+1, PG_OUT0+2, PG_OUT0+3, PG_OUT0+4, PG_OUT0+5, PG_OUT0+6
- DB PG_SAVE0, PG_SAVE0+1                             ; a run
- DB PG_SLB0+5, PG_SLB0+6, PG_SLB0+7                  ; the SLB's last 3: at the
-                                                    ;  end, so that each page before keeps its
-                                                    ;  place in the EMM (a run's record)
- DB PG_LIBB, PG_LIBB+1, PG_LIBB+2                    ; the built libraries: at the end too
-EM_NPAGES       EQU $-EM_PAGES
- DB 0FFH
+ INCLUDE "host/kpages.inc"         ; EM_PAGES: the pages the storage has (each host its own)
 
 ; ---- the EMM's port -------------------------------------------------------
 ; A:HL = EMM address (A bits 16-23): the port to it, unless it is there.
@@ -348,65 +332,7 @@ EM_PAGEADDR:
  OR A
  RET
 
-; The table for the EMM used as it is: 7 pages in each 64K, from 600H of it
-; (0-5FFH of every 64K is never the IDE's data: that is where a RAM disk's
-; marks are). Page n of EM_PAGES: 64K n / 7, 600H + (n mod 7) * 8K.
-; EM_RAWEND = where the last page ends.
-EM_PER64K       EQU 7
-EM_PT_RAW:
- LD HL,EM_PT                    ; all "no page"
- LD B,PG_MAX*3
-EM_PT_RAW_CLEAR:
- LD (HL),0FFH
- INC HL
- DJNZ EM_PT_RAW_CLEAR
- LD HL,EM_PAGES
- LD BC,EM_HEAD_SIZE             ; A:BC = the next page's address
- XOR A
- LD (EM_INBANK),A
-EM_PT_RAW_NEXT:
- LD E,(HL)
- INC E
- RET Z                          ; 0FFH: the end of the list
- DEC E
- PUSH HL
- PUSH AF
- LD D,0
- LD H,D
- LD L,E
- ADD HL,HL
- ADD HL,DE
- LD DE,EM_PT
- ADD HL,DE
- LD (HL),C
- INC HL
- LD (HL),B
- INC HL
- POP AF
- LD (HL),A
- LD HL,02000H                   ; its end
- ADD HL,BC
- LD (EM_RAWEND),HL
- LD B,H
- LD C,L
- PUSH AF
- ADC A,0
- LD (EM_RAWEND+2),A
- POP AF
- LD HL,EM_INBANK
- INC (HL)
- LD E,A
- LD A,(HL)
- CP EM_PER64K
- LD A,E
- JR C,EM_PT_RAW_ON
- LD (HL),0                      ; the next 64K
- INC A
- LD BC,EM_HEAD_SIZE
-EM_PT_RAW_ON:
- POP HL
- INC HL
- JR EM_PT_RAW_NEXT
+ INCLUDE "host/kptraw.inc"         ; EM_PT_RAW: where they are in the EMM used as it is
 
 ; ---- the kernel's entries --------------------------------------------------
 ; HL = offset, BC = count: within a page? (CF and A = 0FDH: no, as the

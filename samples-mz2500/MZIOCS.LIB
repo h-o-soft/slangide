@@ -1,0 +1,158 @@
+// Based on SLANG-compiler IOCS_CALL/IOCS and slash MZ_GUARD. See NOTICE.TXT.
+// Single foreground call. Use a low stack while IOCS changes upper windows.
+CONST MZ25_IOCS_INCLUDED=1;
+VAR WORD SLI_SERVICE;
+
+IOCS_ENV_CALL(FN, AA, BB, DD, HH)
+{
+    SLI_SERVICE=FN;
+    ^A=AA; ^BC=BB; ^DE=DD; ^HL=HH;
+    #ASM
+    LD HL,(_HL)
+    LD (SLI_PARAMETER),HL
+    LD A,(_V_SLI_SERVICE)
+    LD (SLI_OPCODE),A
+    LD HL,SLI_OPERATION
+
+    LD (SLI_SAVED_SP),SP
+    LD SP,01FF0H
+    CALL N_TRY
+    LD L,A
+    LD H,0
+    LD (_HL),HL
+    LD SP,(SLI_SAVED_SP)
+    JP SLI_END
+SLI_OPERATION:
+    LD A,(_A)
+    LD BC,(_BC)
+    LD DE,(_DE)
+    LD HL,(SLI_PARAMETER)
+    OR A
+    RST 18H
+SLI_OPCODE: DB 0
+    RET
+SLI_PARAMETER: DW 0
+SLI_SAVED_SP: DW 0
+; slash MZ-2500 IOCS transaction. Single active call, writable resident workspace.
+; HL = procedure. A = 0 on RET or IOCS error number, Z follows A.
+; A non-local error may leave arbitrary frames and either register set active.
+N_TRY:
+    LD A,I
+    DI
+    PUSH AF
+    PUSH IY
+    PUSH IX
+    EX AF,AF'
+    PUSH AF
+    EX AF,AF'
+    EXX
+    PUSH HL
+    PUSH DE
+    PUSH BC
+    EXX
+    LD DE,(059EH)
+    PUSH DE
+    LD (GUARD_ANCHOR),SP
+    PUSH HL
+
+; Preserve all three software maps before publishing the eight hardware pages.
+    LD HL,0570H
+    LD DE,GUARD_TABLE
+    LD BC,24
+    LDIR
+    LD DE,N_TRY_CPU
+    LD HL,0570H
+    LD B,8
+    XOR A
+    OUT (0B4H),A
+GUARD_SAMPLE:
+    IN A,(0B5H)
+    LD (DE),A
+    LD (HL),A
+    INC DE
+    INC HL
+    DJNZ GUARD_SAMPLE
+    LD HL,N_TRY_ERROR
+    LD (059EH),HL
+    POP HL
+    EI
+    CALL GUARD_INVOKE
+    XOR A
+N_TRY_ERROR:
+    DI
+    LD SP,(GUARD_ANCHOR)
+    POP HL
+    LD (059EH),HL
+    PUSH AF
+    LD DE,0570H
+    LD HL,GUARD_TABLE
+    LD BC,24
+    LDIR
+    LD B,8
+    LD HL,N_TRY_CPU
+    XOR A
+    OUT (0B4H),A
+GUARD_APPLY:
+    LD A,(HL)
+    OUT (0B5H),A
+    INC HL
+    DJNZ GUARD_APPLY
+    POP AF
+    LD C,A
+    EXX
+    POP BC
+    POP DE
+    POP HL
+    EXX
+    EX AF,AF'
+    POP AF
+    EX AF,AF'
+    POP IX
+    POP IY
+    POP AF
+    LD A,C
+    JP PO,GUARD_RETURN
+    EI
+GUARD_RETURN:
+    OR A
+    RET
+GUARD_INVOKE:
+    JP (HL)
+GUARD_ANCHOR: DW 0
+GUARD_TABLE: DS 24
+N_TRY_CPU: DS 8
+
+
+SLI_END:
+    #END
+    RETURN ^HL;
+}
+ARRAY BYTE SLI_DATA[31];
+
+SLI_DESCRIPTOR(FN, COUNT)
+{
+    IF ((COUNT==0) OR (COUNT>32)) { RETURN $00F3; }
+    ^BC=COUNT;
+    #ASM
+    LD HL,_V_SLI_DATA
+    LD DE,0CC0H
+    LD BC,(_BC)
+    LDIR
+    #END
+    RETURN IOCS_ENV_CALL(FN,0,0,0,$0CC0);
+}
+
+IOCS_LOCATE(X,Y) { RETURN IOCS_ENV_CALL($6F,0,0,0,(Y<<8) OR X); }
+
+IOCS_TCLR() { RETURN IOCS_ENV_CALL($70,0,0,0,0); }
+
+IOCS_SETTCOLOR(COLOR,ATR)
+{
+    MEM[$05F4]=COLOR; MEM[$05F6]=COLOR;
+    MEM[$05F5]=ATR; MEM[$05F7]=ATR;
+    RETURN 0;
+}
+
+IOCS_CRT1C(CH) { RETURN IOCS_ENV_CALL($03,CH,CH<<8,0,0); }
+
+IOCS_TEXT80() { RETURN IOCS_ENV_CALL($64,0,0,0,0); }

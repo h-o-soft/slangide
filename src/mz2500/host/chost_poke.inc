@@ -1,0 +1,50 @@
+; Direct module writes preserve the compiler's currently mapped window.
+C_POKE:
+ PUSH AF
+ LD A,(CV_MAPWIN)
+ OR A
+ JR NZ,MZ_STORE
+ POP AF
+ JP X_POKE
+MZ_STORE:
+ CALL MZ_CHECK
+ POP AF
+ PUSH DE
+ LD E,A
+ LD A,PG_RAW
+ CALL K_SPOKE
+ POP DE
+ RET
+C_PEEK:
+ LD A,(CV_MAPWIN)
+ OR A
+ JP Z,X_PEEK
+ CALL MZ_CHECK
+ LD A,PG_RAW
+ JP K_SPEEK
+MZ_CHECK:
+ CP 2                           ; module header already rejected
+ JP Z,C_FAILED
+ CP 0C1H
+ JP NZ,K_STOPPED
+ LD A,H
+ AND 0E0H
+ CP 0C0H
+ JP NZ,K_STOPPED
+ RET
+C_POKEW:
+ LD A,E
+ CALL C_POKE
+ INC HL
+ LD A,D
+ CALL C_POKE
+ DEC HL
+ RET
+C_PEEKW:
+ CALL C_PEEK
+ LD E,A
+ INC HL
+ CALL C_PEEK
+ LD D,A
+ DEC HL
+ RET

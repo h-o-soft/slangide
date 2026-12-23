@@ -38,6 +38,19 @@
       "env_type": 3,
       "os_type": 2,
       "features": []
+    },
+    {
+      "name": "mz25slash",
+      "host": "mz2500",
+      "elsewhere": false,
+      "org": "4000",
+      "limit": "FF00",
+      "work": "E000",
+      "iysize": "0100",
+      "stacktop": "FF00",
+      "env_type": 7,
+      "os_type": 0,
+      "features": ["module"]
     }
   ]
 }

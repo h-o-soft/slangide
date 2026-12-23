@@ -72,6 +72,10 @@ CV_TGMIN        EQU CDATA_BASE+07FAH          ; ORG and WORK from this on (word)
 CV_TGFEAT       EQU CDATA_BASE+07FCH          ; TGF_* (byte)
 CV_TGSEEN       EQU CDATA_BASE+07FDH          ; 1: a // target: line was read
                                     ; C7FEH-C7FFH free
+; Only the MZ-2500 layout opts into file-backed #MODULE pages.
+#IF !exists(MZ25_MOD_EMBEDDED)
+MZ25_MOD_EMBEDDED    EQU 0
+#ENDIF
 PG_MODULE       EQU PG_GSAVE        ; the module tables (MODULE.ASM)
 PG_CALLS        EQU PG_DATA         ; the calls, from 0100H (MODULE.ASM)
 CD_BUF          EQU CDATA_BASE+0900H          ; link and map: 256-byte buffer

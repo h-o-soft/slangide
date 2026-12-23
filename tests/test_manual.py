@@ -1,7 +1,7 @@
 """The manual's writing rules (docs/development.md), on every page of
 manual/ (DONE is the list of them, and must stay the whole of manual/),
-plus top-level README, the X1 and MSX manuals, dist notices/changes, and the
-samples-x1 and samples-msx READMEs.
+plus top-level README, the X1, MSX and MZ-2500 manuals, dist notices/changes,
+and the samples-x1, samples-msx and samples-mz2500 READMEs.
 """
 from pathlib import Path
 import re
@@ -11,14 +11,17 @@ ROOT = Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "manual"
 X1_MANUAL = ROOT / "manual-x1" / "README.md"
 MSX_MANUAL = ROOT / "manual-msx" / "README.md"
+MZ_MANUAL = ROOT / "manual-mz2500" / "README.md"
 USER_DOCS = [
     ROOT / "README.md",
     ROOT / "dist" / "CHANGES.md",
     ROOT / "dist" / "THIRD_PARTY_NOTICES.md",
     ROOT / "dist" / "x1" / "THIRD_PARTY_NOTICES.md",
     ROOT / "dist" / "msx" / "THIRD_PARTY_NOTICES.md",
+    ROOT / "dist" / "mz2500" / "THIRD_PARTY_NOTICES.md",
     ROOT / "samples-x1" / "README.md",
     ROOT / "samples-msx" / "README.md",
+    ROOT / "samples-mz2500" / "README.md",
 ]
 DONE = ["README.md", "README.en.md", "user-guide.md", "samples.md",
         "language.md", "float.md", "asm.md", "library.md"]
@@ -53,8 +56,8 @@ class Manual(unittest.TestCase):
             found = [word for word in OLD_WORDS if word in text]
             self.assertEqual(found, [], name)
 
-    def test_the_x1_and_msx_manuals(self):
-        for path in (X1_MANUAL, MSX_MANUAL):
+    def test_the_x1_msx_and_mz_manuals(self):
+        for path in (X1_MANUAL, MSX_MANUAL, MZ_MANUAL):
             text = path.read_text(encoding="utf-8")
             self.assertIsNone(INTERNAL.search(text), (path.parent.name, INTERNAL.findall(text)))
             self.assertEqual([word for word in OLD_WORDS if word in text], [], path.parent.name)

@@ -247,9 +247,11 @@ def check_x1_hdd(image, kernel, lay):
         raise ValueError("kernel: HD_GMOVE cannot tell G_MOVE's loops by IY's high byte")
 
 
-def build_x1_compiler(assembler, output, lay, runtime):
+def build_x1_compiler(assembler, output, lay, runtime, host="x1"):
     """The compiler for x1: its five 8K pages (COMP0 resident, COMP1-4 the
-    overlays) and CX1 (C000H), as one assembly; SLANGX1.SLB in PG_SLBN pages."""
+    overlays) and CX1 (C000H), as one assembly; SLANGX1.SLB in PG_SLBN pages.
+    host: x1, or x1cli (the command-line compiler: the same layout, its own
+    host files)."""
     import libpack  # libpack imports this module
     targets.write(output, "x1")         # targets.inc, INCLUDEd by the compiler
     for row in targets.rows():          # the area checks see the stack [RT_BASE-1K, RT_BASE)
@@ -269,7 +271,7 @@ def build_x1_compiler(assembler, output, lay, runtime):
     (output / "slbinfo.inc").write_text(            # (CX1 checks the SLB's header by them)
         "; SLANGX1.SLB as the build made it (tools/build.py): its stand-alone triples\n"
         f"X_SLBVTAB EQU {packed.variants_at}\nX_SLBVN EQU {len(packed.variants)}\n")
-    data, sym = assemble(assembler, "src/common/compiler/COMP.ASM", output, host="x1")
+    data, sym = assemble(assembler, "src/common/compiler/COMP.ASM", output, host=host)
     code, overlay, cdata = lay["COMP_BASE"], lay["OVL_BASE"], lay["CDATA_BASE"]
     cx1_used = sym["X_CODE_END"] - 0xC000
     checks = {
@@ -868,19 +870,128 @@ def build_msx(assembler, output, runtime=None):
     return report
 
 
+# The command-line compiler for the X1 (docs/x1cli.md): the EMM's 8K slots
+# (slot 0 the header, page n of EM_PAGES in slot n + 1) fit this (320KB).
+X1CLI_EMM = 0x50000
+# A RAM disk's marks at a 64K's start (src/x1/kernel/KSTART.ASM EM_DISKMARKS):
+# (offset, byte).
+RAMDISK_MARKS = ((0x000, 0xEB), (0x200, 0xEB), (0x200, 0xFE), (0x400, 0xFE))
+
+
+def x1cli_pages(lay, slbn):
+    """The pages the command-line compiler's storage must have (no more):
+    the compiler's work, the text, #INCLUDE, the output, its overlays, the SLB's
+    slbn pages and the built libraries."""
+    need = [lay[k] for k in ("PG_DATA", "PG_LINES", "PG_MAP", "PG_ASMFIX", "PG_FILER")]
+    need += [lay["PG_INC"] + i for i in range(lay["PG_INCN"] - 1)]
+    need += [lay["PG_TEXT"] + i for i in range(lay["PG_TEXTN"])]
+    need += [lay["PG_OUT0"] + i for i in range(lay["PG_OUTN"])]
+    need += [lay[f"PG_COMP{i}"] for i in range(1, 5)]
+    need += [lay["PG_SLB0"] + i for i in range(slbn)]
+    need += [lay["PG_LIBB"] + i for i in range(lay["PG_LIBBN"])]
+    return need
+
+
+def check_x1cli_storage(pages, fixed, lay, slbn):
+    """EM_PAGES (src/x1cli/host/kpages.inc) as the kernel has it: every page
+    the compiler uses once (x1cli_pages), the slots within X1CLI_EMM, and each
+    slot that starts a 64K holding a page SLANG.DAT gives (fixed: page ->
+    its bytes, the rest 0) whose bytes there are not a RAM disk's marks."""
+    need = x1cli_pages(lay, slbn)
+    if len(set(pages)) != len(pages) or sorted(pages) != sorted(need):
+        raise ValueError("x1cli: EM_PAGES is not each page the compiler uses once "
+                         f"(missing {sorted(set(need) - set(pages))}, more {sorted(set(pages) - set(need))})")
+    if (len(pages) + 1) * 0x2000 > X1CLI_EMM:
+        raise ValueError(f"x1cli: {len(pages)} pages and the header are more than {X1CLI_EMM // 1024}KB")
+    for n, page in enumerate(pages):
+        if (n + 1) * 0x2000 % 0x10000:
+            continue
+        if page not in fixed:
+            raise ValueError(f"x1cli: slot {n + 1} (a 64K's start) holds page {page}, not one SLANG.DAT gives")
+        data = fixed[page] + bytes(0x2000)
+        for at, mark in RAMDISK_MARKS:
+            if data[at] == mark:
+                raise ValueError(f"x1cli: slot {n + 1} (page {page}) has a RAM disk's mark {mark:02X}H at {at:03X}H")
+
+
+def build_x1cli(assembler, output, runtime=None, include=None):
+    """The command-line compiler for LSX-Dodgers on the X1 (docs/x1cli.md):
+    SLANG.COM (the kernel, src/x1cli/kernel, with the X1 IDE's storage, file
+    and folder parts) and SLANG.DAT (the compiler's five pages, CX1,
+    SLANGX1.SLB, the built libraries), in the X1's DAT form. The compiler is
+    the X1 IDE's (the same layout, SLB and built libraries) with the host
+    files of a command line (src/x1cli/host)."""
+    import libpack  # libpack imports this module
+    runtime = runtime or libpack.runtime_dir()     # stops before anything is written
+    check_x1_runtime(runtime)
+    include = x1_include(runtime, include)
+    lay = layout("x1cli")
+    output.mkdir(parents=True, exist_ok=True)
+    check_windows(lay)
+    comp_pages, cx1, slb, _, creport = build_x1_compiler(assembler, output, lay, runtime, host="x1cli")
+    libb, _ = build_x1_libraries(assembler, slb, lay, include)
+    x1_shipped(libb, include, X1_LIBRARIES)
+    slbn = (len(slb) + 0x1FFF) // 0x2000
+    (output / "edsize.inc").write_text(
+        "; Made by tools/build.py (x1cli): CX1's length and the SLB's pages in SLANG.DAT\n"
+        f"K_COMPX_LEN EQU {len(cx1)}\nK_SLBN EQU {slbn}\n", encoding="utf-8")
+    image, ksym = assemble(assembler, "src/x1cli/kernel/KERNEL.ASM", output, host="x1cli")
+    check_jump_table(image, {**ksym, "K_FOPEN": ksym["C_FOPEN"], "K_FCLOSE": ksym["C_FCLOSE"],
+                             "K_FREAD": ksym["C_FREAD"], "K_SREAD": ksym["C_SREAD"],
+                             "K_SWRITE": ksym["C_SWRITE"], "K_SMAP": ksym["C_SMAP"]},
+                     kapi_entries("x1cli"))
+    if image[0x60:0x64] != b"SLK0":
+        raise ValueError("kernel magic")
+    if ksym["K_END"] > lay["K_XFER"]:
+        raise ValueError(f"x1cli kernel: ends at {ksym['K_END']:04X}H, past K_XFER")
+    if not lay["K_XFER"] + lay["K_XFER_SIZE"] <= ksym["K_LOW"] <= ksym["K_LOW_END"] <= ksym["CSTK_LOW"]:
+        raise ValueError(f"x1cli kernel: its buffers (K_LOW-K_LOW_END) are not below the compiler's stack")
+    com = image[:ksym["K_END"] - lay["K_BASE"]]
+    slb_pages = [slb[at:at + 0x2000] for at in range(0, len(slb), 0x2000)]
+    libb_pages = [libb[at:at + 0x2000] for at in range(0, len(libb), 0x2000)]
+    fixed = {lay[f"PG_COMP{i}"]: comp_pages[i] for i in range(1, 5)}
+    fixed.update({lay["PG_SLB0"] + i: page for i, page in enumerate(slb_pages)})
+    fixed.update({lay["PG_LIBB"] + i: page for i, page in enumerate(libb_pages)})
+    at = ksym["EM_PAGES"] - lay["K_BASE"]
+    check_x1cli_storage(list(image[at:at + ksym["EM_NPAGES"]]), fixed, lay, slbn)
+    items = [(lay["PG_COMP0"], 0, comp_pages[0])]
+    items += [(page, 0, data) for page, data in fixed.items()]
+    items += [(lay["PG_COMPX"], 0, cx1)]
+    dat = make_dat(items, version())
+    (output / "SLANG.COM").write_bytes(com)
+    (output / "SLANG.DAT").write_bytes(dat)
+    (output / "SLANGX1.SLB").write_bytes(slb)
+    report = {"COM": {"bytes": len(com)}, "DAT": {"bytes": len(dat)}, "SLB": {"bytes": len(slb), "pages": slbn},
+              "LIBB": {"bytes": len(libb)}, "storage": {"pages": ksym["EM_NPAGES"],
+                                                        "bytes": (ksym["EM_NPAGES"] + 1) * 0x2000},
+              "compiler": creport["parts"]}
+    (output / "sizes.json").write_text(json.dumps(report, indent=2) + "\n")
+    hashes = {"COM": hashlib.sha256(com).hexdigest(), "DAT": hashlib.sha256(dat).hexdigest(),
+              "SLB": hashlib.sha256(slb).hexdigest(), "LIBB": hashlib.sha256(libb).hexdigest(),
+              "COMPILER": hashlib.sha256(b"".join(comp_pages) + cx1).hexdigest()}
+    (output / "hashes.json").write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n")
+    for name, info in report.items():
+        print(f"{name:8s} {info}")
+    print(f"Wrote {output / 'SLANG.COM'} and SLANG.DAT")
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", choices=("zxn", "x1", "msx"), default="zxn")
+    parser.add_argument("--host", choices=("zxn", "x1", "x1cli", "msx"), default="zxn")
     parser.add_argument("--assembler")
-    parser.add_argument("--output", help="default: build (zxn), build/x1 (x1), build/msx (msx)")
+    parser.add_argument("--output", help="default: build (zxn), build/x1 (x1), build/x1cli (x1cli), build/msx (msx)")
     parser.add_argument("--include", type=Path,
-                        help="x1: SLANG's include/ for the built libraries (default: $SLANG_INCLUDE, else "
+                        help="x1, x1cli: SLANG's include/ for the built libraries (default: $SLANG_INCLUDE, else "
                              "beside the runtime, else $SLANG_HOME/include)")
     parser.add_argument("--runtime", type=Path,
                         help="SLANG-compiler runtime directory (default: $SLANG_RUNTIME, else $SLANG_HOME/runtime)")
     args = parser.parse_args(argv)
     if args.host == "msx":
         build_msx(find_assembler(args.assembler), Path(args.output or ROOT / "build/msx").resolve(), args.runtime)
+    elif args.host == "x1cli":
+        build_x1cli(find_assembler(args.assembler), Path(args.output or ROOT / "build/x1cli").resolve(), args.runtime,
+                    args.include)
     elif args.host == "x1":
         build_x1(find_assembler(args.assembler), Path(args.output or ROOT / "build/x1").resolve(), args.runtime,
                  args.include)

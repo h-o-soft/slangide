@@ -78,13 +78,14 @@ ENV_FILES = {
     "msx2": ("core.asm", "libfloat.asm", "libmsx2_base.asm", "liblsx_input.asm", "liblsx_print.asm",
              "libmsx2_file.asm", "libmsx_psg.asm", "libmsx_iot.asm", "libcompress.asm",
              "libsoroban.asm", "libmsx_grp.asm", "libmsx_spdrv.asm", "libmsx_vdp.asm"),
+    "mz25slash": ("core.asm", "libfloat.asm", "libmz25iocs_print.asm", "libmz25iocs_input.asm", "libmz25slash_app_init.asm"),
 }
 # The IDE's own fragments for an env's SLB (as OVERRIDE_FILE for zxn).
 KEEP_ORIGINALS = {"x1"}   # hosts whose stand-alone link takes NAME__ORIG (load_library)
-ENV_OVERRIDES = {"x1": ROOT / "lib/x1_ide.asm", "msx2": ROOT / "lib/msx_cli.asm"}
+ENV_OVERRIDES = {"x1": ROOT / "lib/x1_ide.asm", "msx2": ROOT / "lib/msx_cli.asm", "mz25slash": ROOT / "lib/mz25slash.asm"}
 # The IDE host whose layout an env's SLB is made for (src/<host>/layout.inc): the env's name
 # when they are the same.
-ENV_HOSTS = {"msx2": "msx"}
+ENV_HOSTS = {"msx2": "msx", "mz25slash": "mz2500"}
 
 
 def env_values(runtime, env):

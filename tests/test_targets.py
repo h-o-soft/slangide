@@ -25,6 +25,13 @@ class Targets(unittest.TestCase):
         self.assertIn(' DB 2,"x1"', text)          # known by name, not for this host
         self.assertTrue(text.rstrip().endswith(" DB 0"))
 
+    def test_mz2500_slash_layout(self):
+        text = targets.inc_text("mz2500")
+        self.assertIn(' DB 9,"mz25slash"', text)
+        self.assertIn(" DW 04000H,0FF00H,0E000H,00100H,0FF00H,00007H,00000H", text)
+        for host in ("zxn", "x1", "msx"):
+            self.assertNotIn('"mz25slash"', targets.inc_text(host))
+
     def test_rows_are_all_the_same_size(self):
         # count the bytes each row's lines make (DB items, DW words, DS n): the
         # compiler steps from row to row by TG_SIZE

@@ -51,6 +51,7 @@ static unsigned lsx_bc = 0x011d, lsx_de = 0x0162, lsx_hl = 0;   /* 6FH's answer 
  * not a folder's, is an error (A = 0FFH; 1.63 used the root instead: SDIRX0);
  * 5AH answers 0FFH for a folder that is not there and moves to the root by
  * "\" right after a COM starts too. */
+#define LSX_PATH 0xed5c
 static int lsx164(void) {return lsx_de >= 0x0164;}
 /* LSX's work area: a page (EEH on the X1's 1.62c-1.64; F4H on 1.61a and
  * 1.61b), the page of (0001H), the I register's; the places in it are the
@@ -82,6 +83,12 @@ static unsigned row_writes[25];
  * BREAK. mute: it never answers (the kernel must give up). */
 static unsigned char key_flags = 0xff, key_ascii, sub_out[8];
 static unsigned sub_n, sub_mute, breaking, sub_commands;
+static unsigned long long break_from;      /* x1_break_from: BREAK held from this clock count (0: not) */
+#define WATCH_MAX 65536                     /* x1_watch: the clock counts at which the PC reached an */
+static unsigned watch_at = 0x10000, watch_n;            /*  address (as the MSX model's msx_watch) */
+static unsigned watch_if_at = 0x10000, watch_if_value;  /* x1_watch_if: only while RAM there is that */
+static unsigned watch_also = 0x10000;                   /* x1_watch_also: a second address (no condition) */
+static unsigned long long watch_cycles[WATCH_MAX];
 /* Its key interrupt, as on the machine (X1CHECK on the X1turboZIII):
  * LSX-Dodgers 1.62c gives it vector C8H (E4H n; 0 = none). With a vector, a
  * change of the key is sent as an interrupt: the vector, the flags and the
@@ -126,6 +133,7 @@ static unsigned palette_writes;             /* ("not touched" counted) */
  * a board's do, which is how LSX's measuring finds its end. */
 static unsigned char *emm;
 static unsigned emm_size, emm_addr;
+static unsigned emm_top;                   /* past the highest address read or written through the port */
 static unsigned long long emm_reads, emm_writes;
 
 /* The high byte of an I/O address: A for IN A,(n) / OUT (n),A (DB n, D3 n:
@@ -256,7 +264,7 @@ static unsigned char pin_at(unsigned address) {
     if (address >= 0x3000 && address < 0x3800) return tvram[address - 0x3000];
     if (address >= 0x2000 && address < 0x2800) return avram[address - 0x2000];
     if (address == 0x1a01) return (0xff & ~(sub_latched || sub_stuck ? 0 : 0x40) & ~(sub_n && !sub_mute ? 0x20 : 0)
-                                   & ~(breaking ? 1 : 0)
+                                   & ~(breaking || (break_from && cpu.cyc >= break_from) ? 1 : 0)
                                    & ~(vsync_on && (cpu.cyc / 33333) & 1 ? 0x80 : 0));
     if (address == 0x1ff0) return crt_switch;
     if (address == 0x1b00)                 /* the PSG: registers 14 and 15 are the
@@ -267,6 +275,7 @@ static unsigned char pin_at(unsigned address) {
     if (address == 0x0d03) {
         if (!emm_size) return 0xff;
         emm_reads++;
+        if (emm_addr >= emm_top) emm_top = emm_addr + 1;
         unsigned char v = emm[emm_addr % emm_size];
         emm_addr = (emm_addr + 1) & 0xffffff;
         return v;
@@ -300,6 +309,7 @@ static void pout_at(unsigned address, unsigned char value) {
     }
     if (address == 0x0d03) {
         if (emm_size) {emm[emm_addr % emm_size] = value; emm_writes++;}
+        if (emm_addr >= emm_top) emm_top = emm_addr + 1;
         emm_addr = (emm_addr + 1) & 0xffffff;
         return;
     }
@@ -1140,6 +1150,7 @@ int x1_init(unsigned tpa_top, int iff) {
     stop_pc = 65536;
     memset(row_writes, 0, sizeof(row_writes));
     key_flags = 0xff; key_ascii = 0; sub_n = 0; sub_mute = 0; breaking = 0; sub_commands = 0; vsync_on = 0;
+    break_from = 0; watch_at = watch_if_at = watch_also = 0x10000; watch_n = 0;
     sub_vec = 0xc8; sub_e4 = sub_busy = sub_req = sub_event = sub_ints = sub_stuck = sub_stuck_e4 = sub_hold_e4 = sub_latched = 0;   /* (LSX's) */
     ram[0xeec8] = SUB_ISR & 0xff; ram[0xeec9] = SUB_ISR >> 8;
     crtc_n = 0; ppi_c = crt_mode = 0xff; crt_switch = 0xff;
@@ -1150,18 +1161,31 @@ int x1_init(unsigned tpa_top, int iff) {
     static const unsigned char c8025l[16] = {0x6f, 0x50, 0x59, 0x38, 0x1f, 0x02, 0x19, 0x1c, 0x00, 0x07,
                                              0x30, 0xf8, 0xb0, 0xff, 0x0c, 0x20};
     memcpy(ram + 0xeeb0, c8025l, 16);
+    /* LSX's _PATH (EFF2H): where the PATH command's string is (1.63/1.64's
+     * address; NUL: no PATH) */
+    ram[0xeff2] = LSX_PATH & 0xff; ram[0xeff3] = LSX_PATH >> 8;
     return 1;
+}
+/* LSX's PATH, as the PATH command keeps it (64 characters at most, as 1.64). */
+void x1_lsx_path(const char *text) {
+    size_t n = strlen(text);
+    if (n > 64) n = 64;
+    memcpy(ram + LSX_PATH, text, n); ram[LSX_PATH + n] = 0;
 }
 /* The EMM: size in bytes (0: none), filled with `fill`. Its contents stay
  * across x1_init (an IPL reset keeps them) until x1_emm is called again. */
 void x1_emm(unsigned size, unsigned fill) {
-    free(emm); emm = NULL; emm_size = size;
+    free(emm); emm = NULL; emm_size = size; emm_top = 0;
     if (size) {emm = malloc(size); memset(emm, fill, size);}
     emm_addr = 0;
 }
 unsigned x1_emm_peek(unsigned address) {return emm_size ? emm[address % emm_size] : 0xff;}
 void x1_emm_poke(unsigned address, unsigned value) {if (emm_size) emm[address % emm_size] = value;}
 unsigned long long x1_emm_writes(void) {return emm_writes;}
+/* Past the highest EMM address read or written through its port (0D03H)
+ * since x1_emm or x1_emm_top_reset: what a program reached. */
+unsigned x1_emm_top(void) {return emm_top;}
+void x1_emm_top_reset(void) {emm_top = 0;}
 /* 1FF0H bit0 (1 = 15kHz X1, 0 = turbo 24kHz). */
 void x1_crt_switch(unsigned value) {crt_switch = value;}
 unsigned x1_crtc_count(void) {return crtc_n;}
@@ -1207,6 +1231,18 @@ void x1_sub_mute(int on) {sub_mute = on;}
 void x1_vsync(int on) {vsync_on = on;}
 /* SHIFT+BREAK or CTRL+C held: 1A01H bit0 low (slang's (e)). */
 void x1_break_key(int on) {breaking = on ? 1 : 0;}
+/* SHIFT+BREAK held from clock count `at` on (0: not): a press at a moment of
+ * a run, not before it. */
+void x1_break_from(unsigned long long at) {break_from = at;}
+/* The clock counts at which the PC reaches `address` (a fresh list). */
+void x1_watch(unsigned address) {watch_at = address & 0xffff; watch_n = 0; watch_if_at = watch_also = 0x10000;}
+/* ... and the clock counts at a second address too, in the same list. */
+void x1_watch_also(unsigned address) {watch_also = address & 0xffff;}
+/* ... and only while the byte at if_address is value (an overlay's label:
+ * the compiler's CV_OVL says which overlay is in place). */
+void x1_watch_if(unsigned if_address, unsigned value) {watch_if_at = if_address & 0xffff; watch_if_value = value & 0xff;}
+unsigned x1_watch_n(void) {return watch_n;}
+void x1_watch_cycles(unsigned long long *out) {memcpy(out, watch_cycles, watch_n * sizeof(watch_cycles[0]));}
 unsigned x1_ctc1(void) {return ctc1;}
 unsigned x1_psg(unsigned reg) {return psg[reg & 15];}
 int x1_psg7_at_read(void) {return psg7_at_read;}
@@ -1241,6 +1277,9 @@ void x1_cmdline(const char *text) {
 int x1_run(unsigned steps) {
     for (unsigned n = 0; n < steps; n++, total_steps++) {
         if (violation) return 4;
+        if (watch_n < WATCH_MAX && ((cpu.pc == watch_at && (watch_if_at > 0xffff || ram[watch_if_at] == watch_if_value))
+                                    || cpu.pc == watch_also))
+            watch_cycles[watch_n++] = cpu.cyc;
         if (cpu.pc == stop_pc) return 3;
         if (cpu.pc == wboot_body) {wboot_seen++; wboot_iff = cpu.iff1; return 1;}
         if (cpu.pc == bdos_body) {

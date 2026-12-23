@@ -711,6 +711,11 @@ C_LM_HIGH:
  LD A,E_MODLOWPG
  JR C,C_LM_ERR
 C_LM_AREAS:                     ; the window and the main program's areas
+#IF MZ25_MOD_EMBEDDED == 1
+ ; Separate files only need the execution window.
+ LD HL,0C000H
+ LD DE,0E000H
+#ELSE
  LD A,(CV_LMREC+MR_ORG+1)
  AND 0E0H
  LD H,A
@@ -718,10 +723,15 @@ C_LM_AREAS:                     ; the window and the main program's areas
  ADD A,020H
  LD D,A
  LD E,0                         ; [HL, DE) = the window
+#ENDIF
  LD BC,(CV_ORG)
  LD IX,(CV_RTEND)
  CALL C_OVERLAP
  JR C,C_LM_OVER
+#IF MZ25_MOD_EMBEDDED == 1
+ ; Keep WORK and stack outside the appended loader as well.
+ LD HL,04000H
+#ENDIF
  LD BC,(CV_WORK)
  LD IX,(CV_WORKEND)
  CALL C_OVERLAP

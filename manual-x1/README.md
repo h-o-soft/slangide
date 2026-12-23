@@ -4,6 +4,8 @@ SLANG IDE X1 版のユーザーマニュアルです。エディタ・コンパ�
 
 X1 版では、実機上の IDE 内で SLANG プログラムを編集・コンパイルし、LSX-Dodgers の COM プログラムとして即時実行および COM ファイル書き出しが行えます。
 
+エディタを持たないコマンドライン版のコンパイラ `SLANG.COM` も同梱しています。純正の 320KB の EMM とフロッピーだけの X1 でも動作します（後述「コマンドライン版（`SLANG.COM`）」）。
+
 ## 動作要件
 
 - **X1turbo**（turboZ を含む）。X1turbo 以外の X1 でも起動しますが動作保証外です。
@@ -13,20 +15,21 @@ X1 版では、実機上の IDE 内で SLANG プログラムを編集・コン�
 - **EMM（外付け RAM ボード）512KB、または HDD**。IDE はエディタ・コンパイラ・ライブラリ・テキストを格納する「作業領域」を必要とします。
   - EMM がある場合は EMM を作業領域として使用します（最も高速な構成です）。426KB 以上が必要です（512KB の EMM なら足ります）。
   - EMM がない場合、または EMM が小さい場合（純正の 320KB など）は、**IDE を HDD 上に配置すれば** HDD 上のスワップファイルを作業領域として動作します（後述「EMM のない X1 での運用（HDD モード）」）。LSX-Dodgers に HDD ドライバ（LD-hdd）が必要です。
-  - EMM も HDD もない（FD のみの）X1、および小さい EMM と FD だけの X1 では動作しません（`SLANGIDE: the EMM is too small (426KB or more needed),` と、次の行に `and the IDE's folder is not on a hard disk (LD-hdd).`）。
+  - EMM も HDD もない（FD のみの）X1、および小さい EMM と FD だけの X1 では動作しません（`SLANGIDE: the EMM is too small (426KB or more needed),` と、次の行に `and the IDE's folder is not on a hard disk (LD-hdd).`）。EMM が 312KB 以上（純正の 320KB など）あれば、コマンドライン版 `SLANG.COM` は動作します（後述「コマンドライン版（`SLANG.COM`）」）。
 - FD または HDD（EMM がある場合）。
 
 X1turbo では EMM の読み書きに DMA を使用します（起動時に自動判定し、使用できない場合は CPU 転送へ自動的に切り替わります。特別な設定は不要です）。
 
-## 配布 ZIP の構成（3 種類の形式）
+## 配布 ZIP の構成（4 種類の形式）
 
-X1 版の配布 ZIP（`SLANGIDE-X1-<バージョン>.zip`）には、同じ IDE を 3 種類の形式で収録しています。環境に合わせていずれか 1 つを使用してください。
+X1 版の配布 ZIP（`SLANGIDE-X1-<バージョン>.zip`）には、IDE とコマンドライン版を 4 種類の形式で収録しています。環境に合わせていずれか 1 つを使用してください。
 
 | 形式 | 内容 | おすすめの用途 |
 |---|---|---|
-| `SLANGIDE.VHD` | LSX-Dodgers 1.64 が起動する 32MB HDD イメージ。`\SLANGIDE` に IDE・ライブラリ（`.LIB`）・全サンプルを収録 | HDD 搭載 X1、HDD 対応エミュレータ |
-| `SLANGIDE.D88` | LSX-Dodgers 1.64 の起動ディスク（2D）。LSX コマンドは必要最小限。`\SLANGIDE` に IDE・ライブラリ・一部サンプルを収録 | FD + EMM 環境の X1、エミュレータ |
-| `SLANGIDE` フォルダ | `SLANGIDE.COM`・`SLANGIDE.DAT`・ライブラリ・全サンプルの個別ファイル群 | 手持ちの LSX-Dodgers 1.63 以降のディスクへ配置する場合（1.62c では VHD か D88 を推奨。後述「配置と起動」） |
+| `SLANGIDE.VHD` | LSX-Dodgers 1.64 が起動する 32MB HDD イメージ。`\SLANGIDE` に IDE・コマンドライン版・ライブラリ（`.LIB`）・全サンプルを収録 | HDD 搭載 X1、HDD 対応エミュレータ |
+| `SLANGIDE.D88` | LSX-Dodgers 1.64 の起動ディスク（2D）。LSX コマンドは必要最小限。`\SLANGIDE` に IDE・ライブラリ・一部サンプルを収録 | FD + EMM（426KB 以上）の X1 で IDE を使う場合、エミュレータ |
+| `SLANG.D88` | LSX-Dodgers 1.64 の起動ディスク（2D）。LSX コマンドは `SLANGIDE.D88` と同じ。`\SLANGIDE` にコマンドライン版・ライブラリ・ほぼ全サンプルを収録（IDE は入っていません） | FD + 320KB の EMM の X1（後述「コマンドライン版（`SLANG.COM`）」） |
+| `SLANGIDE` フォルダ | `SLANGIDE.COM`・`SLANGIDE.DAT`・`SLANG.COM`・`SLANG.DAT`・ライブラリ・全サンプルの個別ファイル群 | 手持ちの LSX-Dodgers 1.63 以降のディスクへ配置する場合（1.62c では VHD か D88 を推奨。後述「配置と起動」） |
 
 - VHD および D88 に収録している LSX-Dodgers は 1.64 です（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers)、MIT ライセンス。ZIP 内の `LICENSE-LSX-Dodgers.txt`）。
 - **VHD**: X1 またはエミュレータの HDD として起動すると LSX-Dodgers が立ち上がります。HDD ドライブ（LD-hdd では `H:`）へ移動し、`CD \SLANGIDE`、`SLANGIDE` と入力します。EMM がなくても HDD モードで動作します（後述「EMM のない X1 での運用（HDD モード）」）。
@@ -34,6 +37,8 @@ X1 版の配布 ZIP（`SLANGIDE-X1-<バージョン>.zip`）には、同じ IDE 
   - 2D ディスクの容量制限により、サンプルは一部（`MANDEL.SL`・`FURUI.SL`・`FMANDEL.SL`・`LINE.SL`・`SCREEN.SL`・`SOUND.SL`・`INPUT.SL`・`MAGICSMP.SL`・`STARS_X1.SL`・`SPRTEST.SL`・`MUSIC.SL`、および `MUSIC.SL` が読み込む `PSGAKM.BIN`・`BGM.AKM`・`SE.AKX`・`ARKOS.TXT`）のみ収録しています。その他のサンプルは VHD または `SLANGIDE` フォルダから使用してください。
   - 空き容量を確保するため、LSX-Dodgers のコマンドは `HDD.COM`・`MODE.COM`・`SC.COM`・`EMM.COM`・`FORMAT.COM`・`FAKEFREE.COM` のみに絞っています（その他のコマンドは VHD のルートまたは LSX-Dodgers 配布ディスクにあります）。ディスクの空き容量は約 35KB です。
   - **自作プログラムは、ドライブ 1 に空のディスクを入れてそちらに保存することをおすすめします**（例：`B:` のルート）。`ESC L` のファイラーから別ドライブのファイルを開け、保存や `ESC W` の COM 出力も開いているファイルのドライブ・フォルダへ行われます。`#INCLUDE` で `.LIB` を使う場合は、使用する `.LIB` も同じフォルダへコピーしてください（`#INCLUDE` は編集中のファイルと同じフォルダから読み込みます）。
+- **`SLANG.D88`**: コマンドライン版のための起動ディスクです。使い方は後述「コマンドライン版（`SLANG.COM`）」を参照してください。
+  - 2D ディスクの容量制限と、コンパイルした COM を書き込む空き（32KB 以上）を残すため、大きなサンプル `CHIPTEST.SL`・`TILETEST.SL`・`TILSPR.SL` は収録していません。これらは VHD または `SLANGIDE` フォルダから使用してください。
 - **`SLANGIDE` フォルダ**: 下の「配置と起動」の手順で自分のディスクに配置します。
 
 ## 配置と起動
@@ -166,7 +171,7 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 
 ## サンプルプログラム
 
-配布 ZIP の `SLANGIDE` フォルダ（および VHD の `\SLANGIDE`）に X1 版のサンプルプログラムを収録しています（SLANG の公式サンプルをベースに、X1 の画面で文字化けしないようコメントを英語化したもの。`LINE.SL` と `MUSIC.SL` は本 IDE 向けの新規サンプルです。リポジトリでは `samples-x1/`）。D88 には一部のみ収録しています（前述「配布 ZIP の構成」）。
+配布 ZIP の `SLANGIDE` フォルダ（および VHD の `\SLANGIDE`）に X1 版のサンプルプログラムを収録しています（SLANG の公式サンプルをベースに、X1 の画面で文字化けしないようコメントを英語化したもの。`LINE.SL` と `MUSIC.SL` は本 IDE 向けの新規サンプルです。リポジトリでは `samples-x1/`）。`SLANGIDE.D88`・`SLANG.D88` には一部のみ収録しています（前述「配布 ZIP の構成」）。
 
 - IDE フォルダ（`\SLANGIDE`）に配置し、`ESC L` のファイラーから開きます。各サンプルの一覧は ZIP 内の `SAMPLES.md`（リポジトリでは `samples-x1/README.md`）を参照してください。
 - サンプルが `#INCLUDE` で読み込むライブラリ（`.LIB`）は IDE フォルダ内のファイルを使用します（後述「ライブラリ（`.LIB`）」）。
@@ -276,8 +281,122 @@ IDE フォルダ以外のフォルダや他ドライブ（`E:` を含む）を�
 | `SLANGIDE: LSX's keys could not be set again; turn the power off and on.` | LSX 復帰時にキーボード設定を戻せなかった（LSX でキーが効かない場合あり。電源を入れ直す） |
 | `The IDE stopped while a program ran.` | 前回実行したプログラムが途中で停止した（テキストを復元するか確認） |
 
+## コマンドライン版（`SLANG.COM`）
+
+`SLANG.COM` は、エディタを持たないコマンドライン版のコンパイラです。LSX-Dodgers のプロンプトで `SLANG HELLO` と入力すると、`HELLO.SL` をコンパイルして同じフォルダに `HELLO.COM` を作ります。コンパイラは IDE と同じもので、作られる COM は IDE の `ESC W` で書き出したものとバイト単位で同じです。IDE より必要な EMM が小さく、純正の 320KB の EMM とフロッピーだけの X1 でも動作します。
+
+### 必要な環境
+
+- X1turbo（turboZ を含む）、LSX-Dodgers 1.62c 以降（X1 版）。IDE と同じく、LSX-Dodgers 内部の固定アドレスに依存しています。
+- **EMM 312KB 以上**（純正の 320KB で足ります）。EMM がない場合や 312KB に満たない場合は、`SLANG: no EMM. SLANG needs an EMM of 312KB or more.`（または `SLANG: the EMM is too small. ...`）と、次の行に `(SLANGIDE runs on a hard disk without one.)` と表示して終了します。HDD のある X1 では、IDE が HDD モードで動作します（前述「EMM のない X1 での運用（HDD モード）」）。
+- **`E:` を RAM ディスクにしていると使えません。** LSX-Dodgers で `FORMAT E:` した `E:` があると、`SLANG: E: is a RAM disk on the EMM, so SLANG cannot use the EMM.` と、次の行に `Without E: (do not FORMAT E:), a 320KB EMM is enough.` と表示して終了します。EMM にも `E:` の中身にも触れません。
+  - `E:` を使わなければ（`FORMAT E:` しなければ）、320KB の EMM で動作します。320KB の EMM では、コンパイラの作業領域（312KB）と `E:` を両方は置けないためです。
+- HDD は必須ではありません。FD だけでも動作するはずですが、実機では未確認です（エミュレータでの動作は確認済みです）。問題があれば、[GitHub の Issue](https://github.com/h-o-soft/slangide/issues) で報告してください。
+
+### 配置
+
+- **`SLANG.D88`**: FD に書き出すかエミュレータへマウントして起動し、`CD \SLANGIDE`、`SLANG MANDEL` のように入力します。
+  - **自作のプログラムは、ドライブ 1 のディスクに置くことをおすすめします。** `PATH A:\SLANGIDE` としておけば、`B:` に移って `SLANG GAME` と入力するだけでコンパイルできます（`SLANG.DAT` も `PATH` のフォルダから探します。下記）。`#INCLUDE` で `.LIB` を使う場合は、使う `.LIB` も同じフォルダへコピーしてください。
+- **VHD・`SLANGIDE` フォルダ**: `SLANG.COM` と `SLANG.DAT` は `\SLANGIDE` にあります（IDE と同じフォルダ）。`SLANGIDE` フォルダから自分のディスクへ配置する場合は、`SLANG.COM` と `SLANG.DAT` を同じフォルダにコピーしてください。
+- `SLANG.DAT` は、次の順に探します。
+  1. カレントフォルダ。
+  2. カレントドライブの `\SLANGIDE`。
+  3. LSX-Dodgers の `PATH` に設定した各フォルダ（`PATH A:\SLANGIDE;B:\TOOLS` など）。各フォルダは、ドライブのルートからのパスとして扱います。ドライブを省略したフォルダはカレントドライブ、ドライブ名だけ（`B:`）はそのドライブのカレントフォルダです。
+  - どこにもない場合は `SLANG: SLANG.DAT is not in the current folder, \SLANGIDE or the PATH.` と表示します。
+  - `SLANG.COM` と `SLANG.DAT` は同一ビルドのペアです。別バージョンを混ぜないでください（`SLANG: SLANG.DAT is of another version.` などで停止します）。
+- **EMM**: 初めて使う EMM では、IDE と同じように `The compiler needs the EMM; what is in it now will be lost. Go on? (Y/N)` と確認されます（RAM ディスクの痕跡がある場合は `The EMM holds a RAM disk (E:). Erase it for the compiler? (Y/N)`）。`Y` を押すと EMM の内容は消去されます。`N` を押すと `SLANG: the EMM was left as it was.` と表示し、EMM に触れずに終了します。
+  - EMM の使い方は IDE と共通です。IDE とコマンドライン版を交互に使っても、確認されるのは最初の 1 回だけです。
+  - ただし、IDE で実行したプログラムが止まった後（前述「プログラムがハングアップした後（IPL リセット）」）に、IDE を起動する前にコマンドライン版を使うと、IDE のテキストは復元できなくなります。先に IDE を起動してテキストを保存してください。
+  - 2 回目からは、EMM に残っているコンパイラ・ライブラリを確かめて再利用するため、`SLANG.DAT` の大部分を読み直しません。実行したプログラムが EMM を書き換えていた場合は、その部分だけ読み直します。
+
+### 使い方
+
+```
+SLANG [/M] NAME[.EXT]
+```
+
+- `NAME.SL` をコンパイルし、同じフォルダに `NAME.COM` を作ります。拡張子を省略すると `.SL` を補います。
+- `/M` を付けると、マップファイル `NAME.MAP`（IDE の `SOURCE.MAP` と同じ形式）も作ります。
+- 名前にはドライブとフォルダを付けられます（例：`SLANG B:\WORK\GAME`）。出力は、ソースと同じフォルダに作ります。
+- `#INCLUDE` のファイルは、IDE で編集中のファイルのフォルダを起点に探すのと同じ決まりで探します。名前だけ（`PART.LIB`）は**ソースのあるフォルダ**から、フォルダの付いた名前（`SUB\PART.LIB`）はドライブのルートから（`\SUB\PART.LIB`）、ドライブ名だけを付けた名前（`A:PART.LIB`）はそのドライブの LSX-Dodgers のカレントフォルダから探します。
+- 引数を付けずに実行すると、使い方（`SLANG [/M] NAME[.SL]: NAME.COM from NAME.SL (/M: NAME.MAP too).`）を表示します。
+
+成功すると、次のように表示します。
+
+```
+SLANG compiler
+HELLO.COM: 274 bytes (0100H-0211H)
+```
+
+コンパイルエラーがあると、エラーのある行と内容を表示し、最後に `Compile failed: n error(s).` と表示します。このとき、`NAME.COM` は作りません（前からある `NAME.COM` はそのまま残ります）。
+
+- **終了コードはありません。** LSX-Dodgers には終了コードを返す手段がないため、成功でも失敗でも同じように LSX-Dodgers に戻ります。バッチファイルで成否によって処理を分けることはできません。
+- 名前は 8.3 の形（名前 8 文字・拡張子 3 文字まで）にしてください。収まらない名前は、ファイルを開く前に `SLANG: not an 8.3 name: NAME` と表示して終了します。
+- 出力がソースや読み込んだファイルを上書きしないように、次の場合は書きません。
+  - 拡張子が `.COM`・`.MAP` のソースは、コンパイルしません（`SLANG: the source must not be a .COM or .MAP file.`）。
+  - コンパイル中に読み込んだファイル（`#INCLUDE` など）に `NAME.COM` と同じ名前のものがあると、`NAME.COM` を書きません（`NAME.COM was not written: the compile read a file of that name.`）。`NAME.MAP` と同じ名前のものがあると、`NAME.MAP` だけを書きません（`Warning: NAME.MAP was not written.`）。
+- 書き出し中に書き込みが失敗した場合や、LSX-Dodgers のディスクエラー（`Error!`）で LSX-Dodgers に戻った場合は、書きかけのファイルを消します。このとき、前からあった同じ名前のファイルも残りません。
+
+### 途中で止める
+
+コンパイル中に **`SHIFT + BREAK`**（または `CTRL + C`）を押し続けると、コンパイルを止めます。
+
+- **止めると、何も表示せずに LSX-Dodgers のプロンプトに戻ります。** LSX-Dodgers 自身の `BREAK` の処理が画面への表示を打ち切るため、メッセージを出せません。
+- 止まるのは出力のファイルを開く前なので、前からある `NAME.COM`・`NAME.MAP` はそのまま残ります。
+- 起動直後（`SLANG.DAT` の読み込み中など、`SLANG compiler` と表示されるまで）は、押してもすぐには止まりません。`SLANG compiler` の表示のところで LSX-Dodgers が止めるか、そのままコンパイルが続きます。
+- `BREAK` キー単体で止まるかは機種に依存します。止まらない場合は `SHIFT + BREAK` を使用してください。
+
+### かかる時間
+
+実機（X1turbo、HDD）での目安です。いずれも 2 回目から（EMM にコンパイラが残っている状態）の時間で、計測用プログラムの読み込み（1〜2 秒）を含みます。
+
+| ソース | 時間 |
+|---|---|
+| `HELLO.SL`（数行） | 約 7 秒 |
+| `FURUI.SL` | 約 10 秒 |
+| `CHIPTEST.SL` | 約 30 秒 |
+
+FD での目安は次のとおりです。エミュレータ（4MHz、2D の FD、320KB の EMM）での値です（`ENTER` を押してからプロンプトに戻るまで）。
+
+| ソース | 1 回目 | 2 回目から |
+|---|---|---|
+| `HELLO.SL`（数行） | 約 20 秒 | 約 13 秒 |
+| `MANDEL.SL`（`/M`） | — | 約 30 秒 |
+
+FD での時間の多くは、FD からの `SLANG.DAT` とソースの読み込み、EMM に残したコンパイラの検査、`NAME.COM` の書き込みです。
+
+### コマンドライン版のメッセージ一覧
+
+| メッセージ | 意味・対処 |
+|---|---|
+| `SLANG [/M] NAME[.SL]: NAME.COM from NAME.SL (/M: NAME.MAP too).` | 使い方。引数がない、または正しくない |
+| `SLANG: not an 8.3 name: NAME` | 名前が 8.3 の形に収まらない |
+| `SLANG: the source must not be a .COM or .MAP file.` | ソースの拡張子が `.COM` か `.MAP` |
+| `SLANG: needs LSX-Dodgers 1.62c or later for the X1.` | LSX-Dodgers のバージョンが古いか、X1 版ではない |
+| `SLANG: too much is resident above the TPA.` | LSX-Dodgers の空きメモリが不足している（常駐プログラムを減らす） |
+| `SLANG: the current folder could not be read.` | カレントフォルダを読めなかった |
+| `SLANG: the source's folder is not there.` | ソースのフォルダ（またはドライブ）が見つからない |
+| `SLANG: SLANG.DAT is not in the current folder, \SLANGIDE or the PATH.` | `SLANG.DAT` が見つからない（前述「配置」） |
+| `SLANG: SLANG.DAT is of another version.` | `SLANG.DAT` が `SLANG.COM` と別のバージョン（同じ ZIP の 2 つを置き直す） |
+| `SLANG: SLANG.DAT is not in the right form.`、`SLANG: SLANG.DAT ends too early.`、`SLANG: SLANG.DAT is damaged.`、`SLANG: SLANG.DAT is damaged or not of this SLANG.COM.` | `SLANG.DAT` が壊れている、または別のビルドのもの（同じ ZIP の 2 つを置き直す） |
+| `SLANG: no EMM. SLANG needs an EMM of 312KB or more.`（次の行に `(SLANGIDE runs on a hard disk without one.)`） | EMM がない（前述「必要な環境」） |
+| `SLANG: the EMM is too small. SLANG needs an EMM of 312KB or more.`（次の行は同上） | EMM が 312KB 未満 |
+| `SLANG: E: is a RAM disk on the EMM, so SLANG cannot use the EMM.`（次の行に `Without E: (do not FORMAT E:), a 320KB EMM is enough.`） | `E:` が RAM ディスクになっている（前述「必要な環境」） |
+| `SLANG: the EMM was left as it was.` | EMM の確認で `N` を押した |
+| `SLANG: the source is not there.` | ソースが見つからない |
+| `SLANG: the source could not be read.` | ソースを読めなかった |
+| `SLANG: the source is 64K or longer.` | ソースが 64KB 以上 |
+| `Compile failed: n error(s).` | コンパイルエラーがあった（`NAME.COM` は作らない） |
+| `ORG or WORK outside 0100H-CCFFH`、`Areas overlap or leave 0100H-CCFFH` | コードや変数が 0100H〜CCFFH に収まらない（コンパイルエラー。IDE の `ESC W` と同じ） |
+| `The arrays did not fit: WORK after the code, compiled again.` | 配列が既定の位置に収まらなかったため、`WORK` をコードの後ろに置いてコンパイルし直した（エラーではない） |
+| `SLANG: not a COM: ORG is not 0100H.` | COM は 0100H から実行されるため、`ORG` で 0100H 以外を指定したプログラムは書き出せない |
+| `SLANG: no code to write.` | 書き出すコードがない |
+| `NAME.COM was not written (error xxH).` | 書き込みに失敗した（ディスクの空き・書き込み禁止を確かめる） |
+| `NAME.COM was not written: the compile read a file of that name.` | 読み込んだファイルに `NAME.COM` と同じ名前のものがある |
+| `Warning: NAME.MAP was not written.` | `NAME.MAP` を書かなかった。読み込んだファイルに同じ名前のものがあるか、書き込みに失敗した。`NAME.COM` は作る |
+
 ## ライセンス
 
 - SLANG IDE 本体は MIT ライセンスです（ZIP 内の `LICENSE.txt`）。
 - 同梱している第三者著作物（SLANG ランタイム、ライブラリ、サンプル、MAGIC、Arkos Tracker プレイヤー、LSX-Dodgers 1.64、LD-hdd ブートローダ）の詳細は `THIRD_PARTY_NOTICES.md` にまとめています。ライセンス全文は `LICENSE-SLANG.txt`・`LICENSE-APACHE-2.0.txt`・`LICENSE-GRAPH_LIB.txt`・`LICENSE-LSX-Dodgers.txt`・`LICENSE-LD-hdd.txt`・`SLANGIDE/ARKOS.TXT` を参照してください。
-- **`ESC W` で生成した COM ファイルを再配布する場合は、`LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` を同梱してください。** `GRAPH.LIB`・`GRAPHF.LIB` を `#INCLUDE` した COM ファイルにはそのコードが含まれるため、`LICENSE-GRAPH_LIB.txt` も同梱してください。詳細は `THIRD_PARTY_NOTICES.md` を参照してください。
+- **`ESC W` やコマンドライン版で生成した COM ファイルを再配布する場合は、`LICENSE-SLANG.txt` と `LICENSE-APACHE-2.0.txt` を同梱してください。** `GRAPH.LIB`・`GRAPHF.LIB` を `#INCLUDE` した COM ファイルにはそのコードが含まれるため、`LICENSE-GRAPH_LIB.txt` も同梱してください。詳細は `THIRD_PARTY_NOTICES.md` を参照してください。

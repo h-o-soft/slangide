@@ -1,5 +1,31 @@
 # 変更履歴
 
+## 0.5.0
+
+MZ-2500（slash）向けのコマンドラインのコンパイラ `slc` を追加しました（issaUt さん作）。X1 版には、エディタを持たないコマンドライン版のコンパイラを追加しました。Next 版の変更はありません。
+
+### MZ-2500 版（新規追加）
+
+- MZ-2500 の OS「slash」のシェルで `./slc HOGE.SL` と入力すると、`HOGE.SL` をコンパイルして slash のプログラム `HOGE.OBJ` を作るコンパイラ `slc` を追加しました。Next 版・X1 版・MSX 版と同じコンパイラを使っています。MZ-2500 版は issaUt さんが作成しました。エディタはありません。配布 ZIP は `SLANGIDE-MZ2500-0.5.0.zip`、マニュアルは ZIP 内の `README.md`（リポジトリでは `manual-mz2500/README.md`。日本語のみ）です。
+- 動作要件は、MZ-2500、slash v0.31（推奨）です。書き込めるフロッピーディスクに空きがあれば、フロッピーディスクだけで使えます。EMM は `-ve` を使うときだけ必要です。
+- `slc` とサンプルを入れたディスクイメージ `SLANG.D88`（2DD、slash のデータディスク）を同梱しました。コピーして、書き込める状態で使います。
+- `-v` で空いているグラフィック VRAM も、`-ve` でさらに `EMM:` もコンパイルの作業に使い、大きなプログラムをコンパイルできます。`-o` で出力の名前を指定できます。
+- `#MODULE` で、C000H〜DFFFH に最大 32 個のモジュールを切り替えて置けます。主記憶の 64KB を超える大きなプログラムを作れます。本体から `MZ_MODULE(n)` でモジュールを選びます。モジュールは `NAME.M00`〜`NAME.M31` のファイルになり、実行の開始時に空いている主記憶へ読み込みます。
+- `#INCLUDE`・`#CHAIN`・`#ASM` の `INCLUDE "名前",B` で、ほかのファイルを読み込めます。
+- ファイル・グラフィック・PCG を使うライブラリ（`MZFILE.LIB`・`MZGRAPHIC.LIB`・`MZPCG.LIB`・`MZIOCS.LIB`）と、サンプル 11 本を同梱しました（`SAMPLES.md`）。`MZ640.SL` はグラフィック VRAM 128KB が必要です。
+- `slc`、`#MODULE` を使ったプログラム、`MZIOCS.LIB` を使ったプログラムには、slash の `MZ_GUARD.INC`（MIT、Copyright (c) 2026 issaUt）が含まれます。`slc` で生成した OBJ を配布する場合は、`LICENSE-SLANG.txt`・`LICENSE-APACHE-2.0.txt` に加えて `LICENSE-slash.txt` も、サンプルのライブラリを `#INCLUDE` した OBJ には `NOTICE.TXT` も同梱してください（`THIRD_PARTY_NOTICES.md`）。
+
+### X1 版
+
+- エディタを持たないコマンドライン版のコンパイラ `SLANG.COM`・`SLANG.DAT` を追加しました。LSX-Dodgers のプロンプトで `SLANG HOGE` と入力すると、`HOGE.SL` から `HOGE.COM` を作ります（IDE の `ESC W` と同じ COM）。`/M` でマップファイルも作ります。動作要件は、X1turbo、LSX-Dodgers 1.62c 以降、EMM 312KB 以上（純正の 320KB でよい）です。`E:` を RAM ディスクにしている場合は使えません。
+- コマンドライン版は、FD だけでも動作するはずですが、実機では未確認です（エミュレータでの動作は確認済みです）。HDD では実機で確認しています。
+- コマンドライン版の起動ディスク `SLANG.D88` を追加しました（IDE は入っていません）。`SLANGIDE` フォルダと `SLANGIDE.VHD` にもコマンドライン版を入れました。`SLANGIDE.D88` には入っていません。
+- X1 版の IDE の変更はありません。
+
+### MSX 版
+
+- マニュアル：動作要件のメモリマッパーを「512KB 以上」と明記しました。コンパイル中にマッパーの空きを 192KB〜320KB 使うため、256KB のマッパーでは足りません。
+
 ## 0.4.0
 
 MSX（MSX2 以降、MSX-DOS 2／Nextor）向けのコマンドラインのコンパイラを追加しました。Next 版・X1 版の変更は少なく、0.3.0 から更新しなくても構いません。
@@ -7,7 +33,7 @@ MSX（MSX2 以降、MSX-DOS 2／Nextor）向けのコマンドラインのコン
 ### MSX 版（新規追加）
 
 - MSX-DOS 2・Nextor のコマンドラインで `SLANG HOGE` と入力すると、`HOGE.SL` をコンパイルして `HOGE.COM` を作るコンパイラ（`SLANG.COM`・`SLANG.DAT`）を追加しました。Next 版・X1 版と同じコンパイラを使っています。エディタはありません。配布 ZIP は `SLANGIDE-MSX-0.4.0.zip`、マニュアルは ZIP 内の `README.md`（リポジトリでは `manual-msx/README.md`。日本語のみ）です。
-- 動作要件は、MSX2 以降、MSX-DOS 2 または Nextor、メモリマッパーです。
+- 動作要件は、MSX2 以降、MSX-DOS 2 または Nextor、メモリマッパー 512KB 以上です。
 - 生成する COM は、PC 版の SLANG コンパイラの環境 `msx2` と同じランタイムを使います。MSX2 の VDP・`VDP_BLOAD`・PSG のサウンドドライバ・スプライトドライバ・`STICK`・`STRIG` などの関数を使えます。終了時には画面・PSG・VDP を元に戻し、キーバッファを空にします。
 - `/M` でマップファイルを作ります。CTRL+C・CTRL+STOP でコンパイルを途中で止められます。MSX-DOS の 8.3 に収まらない名前は、別のファイルを読み書きしないように拒否します。
 - サンプル 5 本（`MSX2VDP.SL`・`MSX2PIC.SL`・`MSXSPDRV.SL`・`MSXSPDR2.SL`・`MSX2SND.SL`）と、5 本を順にコンパイルして実行する `DEMO.BAT` を同梱しました。コメントは英語です。

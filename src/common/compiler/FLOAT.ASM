@@ -668,10 +668,18 @@ F_MESSAGES:
  DB "Write #MODULE $addr PAGE n [RESIDENT] on one line",0
  DB "#MODULE inside a #MODULE",0
  DB "Too many #MODULEs (32)",0
+#IF MZ25_MOD_EMBEDDED == 1
+ DB "#MODULE PAGE must be 0-31",0
+#ELSE
  DB "#MODULE PAGE must be 30 to 55 (185 with __RAM2MB)",0
+#ENDIF
  DB "#MODULE PAGE is already used by another #MODULE",0
  DB "#MODULE PAGE has //#PAGE data",0
+#IF MZ25_MOD_EMBEDDED == 1
+ DB "#MODULE must start at C000H",0
+#ELSE
  DB "#MODULE window must be 0000H-3FFFH or 8000H-DFFFH",0
+#ENDIF
  DB "#MODULE at 0000H-1FFFH starts at 0010H or later",0
  DB "#MODULE PAGE is not free (CONST __RAM2MB needs a 2MB Next)",0
  DB "A #MODULE's VAR and ARRAY come before its functions, without = or :",0
@@ -686,9 +694,17 @@ F_MESSAGES:
  DB "#MODULE at 0000H-1FFFH must use the __LOWRAM page",0
  DB "#MODULE at 2000H-3FFFH: the __LOWRAM page is for 0000H-1FFFH",0
  DB "#MODULE: the __LOWRAM pages n and n+1 are for 0000H-3FFFH",0
+#IF MZ25_MOD_EMBEDDED == 1
+ DB "#MODULE reserves C000H-DFFFH (check code, WORK and stack)",0
+#ELSE
  DB "#MODULE window overlaps the main code, WORK or stack (move them)",0
+#ENDIF
  DB "#MODULE reaches a function of another #MODULE in the same window",0
+#IF MZ25_MOD_EMBEDDED == 1
+ DB "Call MZ_MODULE from the main program only",0
+#ELSE
  DB "ZXN_MODULE is reached from a #MODULE: call it from the main program only",0
+#ENDIF
  DB "Too many calls to check the #MODULEs",0
  DB "MAIN() or a function the runtime calls is in a #MODULE",0
  DB "Not available on this target",0

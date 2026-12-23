@@ -6,6 +6,7 @@ needs no new build. The slang tree is the one the runtime comes from.
 """
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
 import shutil
@@ -214,7 +215,7 @@ class Dist(unittest.TestCase):
         """README.md and README.en.md at the top of the repository: the page for
         both machines, written by hand. Their links into the repository are
         there, the two have the same shape (a README link counted as one), and
-        both say what the X1 version needs and name the MSX one."""
+        both say what the X1 version needs and name the MSX and MZ-2500 ones."""
         shapes = {}
         for name in ("README.md", "README.en.md"):
             text = (ROOT / name).read_text(encoding="utf-8")
@@ -223,7 +224,7 @@ class Dist(unittest.TestCase):
                     self.assertTrue((ROOT / target).is_file(), f"{name}: {target}")
             shape = dist.readme_shape(re.sub(r"README(\.en)?\.md\)", "README.md)", text))
             shapes[name] = shape
-            for words in ("SLANGIDE-X1-<", "SLANGIDE-MSX-<", "MSX-DOS 2", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.64",
+            for words in ("SLANGIDE-X1-<", "SLANGIDE-MSX-<", "SLANGIDE-MZ2500-<", "slash v0.31", "MSX-DOS 2", "SLANGIDE.VHD", "SLANGIDE.D88", "LSX-Dodgers 1.64",
                           "SLANGIDE: needs LSX-Dodgers 1.62c or later for the X1.",
                           "https://github.com/h-o-soft/slangide"):
                 self.assertIn(words, text, name)
@@ -235,6 +236,7 @@ class Dist(unittest.TestCase):
             self.assertIn(manual, links, name)                   # the Next manual in its language
             self.assertIn("manual-x1/README.md", links, name)
             self.assertIn("manual-msx/README.md", links, name)
+            self.assertIn("manual-mz2500/README.md", links, name)
 
     def test_stops_link_outside_manual(self):
         self.edit("manual/float.md", "\n", "\n[x](../docs/editor.md)\n")
@@ -353,6 +355,8 @@ class X1Package(unittest.TestCase):
         setup_x1()
         cls.com = (BUILD / "SLANGIDE.COM").read_bytes()
         cls.dat = (BUILD / "SLANGIDE.DAT").read_bytes()
+        from x1.test_x1_cli import cli
+        cls.cli = {"com": cli()["com"], "dat": cli()["dat"]}
         cls.include = build.x1_include(libpack_runtime())
         cls.keep = [(name, bytes([k + 1]) * 300) for k, name in enumerate(dist.X1_D88_SYSTEM)]
         cls.system = test_d88.make_disk(root_files=[("LD88.BIN", bytes(9728)), ("EMM.COM", b"\xC9" * 405)]
@@ -371,7 +375,7 @@ class X1Package(unittest.TestCase):
         return b"VHD " + " ".join(sorted(folder)).encode()
 
     def gather(self, system=None):
-        return dist.gather_x1(ROOT, self.com, self.dat, self.include, self.version,
+        return dist.gather_x1(ROOT, self.com, self.dat, self.cli, self.include, self.version,
                               self.system if system is None else system, self.make_vhd, WHEN)
 
     def test_contents(self):
@@ -379,9 +383,10 @@ class X1Package(unittest.TestCase):
         files = self.gather()
         samples = sorted(p.name for p in (ROOT / "samples-x1").glob("*.SL"))
         libraries = sorted(build_tool().X1_SHIPPED)
-        top = ["CHANGES.md", "README.md", "SAMPLES.md", "SLANGIDE.D88", "SLANGIDE.VHD", "THIRD_PARTY_NOTICES.md"] \
-            + sorted(dist.X1_LICENSES)
-        folder = ["SLANGIDE.COM", "SLANGIDE.DAT"] + libraries + samples + list(dist.X1_SAMPLE_DATA)
+        top = ["CHANGES.md", "README.md", "SAMPLES.md", "SLANGIDE.D88", "SLANG.D88", "SLANGIDE.VHD",
+               "THIRD_PARTY_NOTICES.md"] + sorted(dist.X1_LICENSES)
+        folder = ["SLANGIDE.COM", "SLANGIDE.DAT", "SLANG.COM", "SLANG.DAT"] + libraries + samples \
+            + list(dist.X1_SAMPLE_DATA)
         manual = [f"manual/{m}.md" for m in MANUAL] + [f"manual/images/{i}" for i in IMAGES]
         self.assertEqual(sorted(files), sorted(top + [f"SLANGIDE/{n}" for n in folder] + manual))
         self.assertEqual(files["README.md"], (ROOT / "manual-x1/README.md").read_bytes())
@@ -390,6 +395,8 @@ class X1Package(unittest.TestCase):
         for name in libraries:                                  # the very ones the DAT was built from
             self.assertEqual(files[f"SLANGIDE/{name}"], (self.include / name).read_bytes(), name)
         self.assertEqual(files["SLANGIDE/SLANGIDE.DAT"], self.dat)
+        self.assertEqual(files["SLANGIDE/SLANG.COM"], self.cli["com"])
+        self.assertEqual(files["SLANGIDE/SLANG.DAT"], self.cli["dat"])
         self.assertEqual(self.vhds, [sorted(folder)])
         disk = d88.Disk(files["SLANGIDE.D88"])
         on_disk = [n for n, _, _ in disk.listing("SLANGIDE")]
@@ -408,6 +415,35 @@ class X1Package(unittest.TestCase):
         with self.assertRaisesRegex(dist.DistError, "the system disk: no SC.COM"):
             self.gather(self.make_disk(root_files=[f for f in self.keep if f[0] != "SC.COM"]))
 
+    def test_slang_d88(self):
+        """The command-line compiler's disk: the same system files, \\SLANGIDE
+        without the IDE, every sample but X1_CLI_D88_LEFT_OUT (which
+        manual-x1 names), X1_CLI_D88_ROOM free."""
+        import d88
+        files = self.gather()
+        disk = d88.Disk(files["SLANG.D88"])
+        self.assertEqual(sorted(n for n, _, _ in disk.listing()), sorted(["SLANGIDE"] + list(dist.X1_D88_SYSTEM)))
+        self.assertEqual(disk.read_file(None, "EMM.COM"), b"\xC9" * 405)
+        samples = sorted(p.name for p in (ROOT / "samples-x1").glob("*.SL"))
+        on_disk = [n for n, _, _ in disk.listing("SLANGIDE")]
+        self.assertEqual(sorted(on_disk), sorted(["SLANG.COM", "SLANG.DAT"] + sorted(build_tool().X1_SHIPPED)
+                                                 + [n for n in samples if n not in dist.X1_CLI_D88_LEFT_OUT]
+                                                 + list(dist.X1_SAMPLE_DATA)))
+        for name in dist.X1_CLI_D88_LEFT_OUT:
+            self.assertIn(name, samples)
+        for name in on_disk:
+            self.assertEqual(disk.read_file("SLANGIDE", name), files[f"SLANGIDE/{name}"], name)
+        folder_start = disk.find(None, "SLANGIDE", folder=True)[3]
+        self.assertEqual(len(disk.chain(folder_start)) * 32, dist.X1_D88_FOLDER_ENTRIES)
+        self.assertGreaterEqual(len(disk.free()) * d88.CLUSTER * d88.SECTOR, dist.X1_CLI_D88_ROOM)
+        ide = [n for n, _, _ in d88.Disk(files["SLANGIDE.D88"]).listing("SLANGIDE")]
+        self.assertNotIn("SLANG.COM", ide)
+        self.assertNotIn("SLANG.DAT", ide)
+        self.assertNotIn("SLANGIDE.COM", on_disk)
+        readme = files["README.md"].decode("utf-8")                 # the samples left out: named
+        for name in dist.X1_CLI_D88_LEFT_OUT:
+            self.assertIn(f"`{name}`", readme.split("SLANG.D88", 1)[1], name)
+
     def test_stops_on_samples_files(self):
         # samples-x1/ in a copy of the tree: MUSIC.SL's file missing, or a
         # file that is neither a sample nor read by one
@@ -416,7 +452,7 @@ class X1Package(unittest.TestCase):
             for name in ("dist", "manual", "manual-x1", "samples-x1"):
                 shutil.copytree(ROOT / name, root / name)
             shutil.copy(ROOT / "LICENSE", root / "LICENSE")
-            gather = lambda: dist.gather_x1(root, self.com, self.dat, self.include, self.version,
+            gather = lambda: dist.gather_x1(root, self.com, self.dat, self.cli, self.include, self.version,
                                             self.system, self.make_vhd, WHEN)
             gather()
             (root / "samples-x1/SE.AKX").unlink()
@@ -436,6 +472,15 @@ class X1Package(unittest.TestCase):
         filler = ("LD.BIN", bytes(1024 * (free - 280)))         # a kept file: leaves less than the folder needs
         with self.assertRaisesRegex(dist.DistError, "SLANGIDE.D88: not enough room"):
             self.gather(self.make_disk(root_files=[filler] + [f for f in self.keep if f[0] != "LD.BIN"]))
+        # SLANG.D88: what it has fits, but less than X1_CLI_D88_ROOM is left (SLANGIDE.D88 still fits)
+        files = self.gather()
+        cli_free = len(d88.Disk(files["SLANG.D88"]).free())
+        room = dist.X1_CLI_D88_ROOM // (d88.CLUSTER * d88.SECTOR)
+        more = cli_free - room + 1
+        self.assertGreaterEqual(len(d88.Disk(files["SLANGIDE.D88"]).free()), more)
+        ld = ("LD.BIN", bytes(300 + d88.CLUSTER * d88.SECTOR * more))       # (300: LD.BIN's one cluster)
+        with self.assertRaisesRegex(dist.DistError, "SLANG.D88: .* less than X1_CLI_D88_ROOM"):
+            self.gather(self.make_disk(root_files=[ld] + [f for f in self.keep if f[0] != "LD.BIN"]))
 
     def test_ldsys(self):
         with tempfile.TemporaryDirectory() as work:
@@ -458,7 +503,11 @@ class X1Package(unittest.TestCase):
 
     def test_version_and_notices(self):
         with self.assertRaisesRegex(dist.DistError, "not of version"):
-            dist.gather_x1(ROOT, self.com, self.dat[:4] + b"9.9.9\0\0\0" + self.dat[12:], self.include,
+            dist.gather_x1(ROOT, self.com, self.dat[:4] + b"9.9.9\0\0\0" + self.dat[12:], self.cli, self.include,
+                           self.version, self.system, self.make_vhd, WHEN)
+        old = dict(self.cli, dat=self.cli["dat"][:4] + b"9.9.9\0\0\0" + self.cli["dat"][12:])
+        with self.assertRaisesRegex(dist.DistError, "SLANG.DAT is not of version"):
+            dist.gather_x1(ROOT, self.com, self.dat, old, self.include,
                            self.version, self.system, self.make_vhd, WHEN)
         files = self.gather()
         for name in (ROOT / "dist/x1/notices.txt").read_text().split():
@@ -554,7 +603,7 @@ class X1Package(unittest.TestCase):
 
     def test_the_package(self):
         with tempfile.TemporaryDirectory() as work:
-            x1 = {"com": self.com, "dat": self.dat, "include": self.include, "system": self.system,
+            x1 = {"com": self.com, "dat": self.dat, "cli": self.cli, "include": self.include, "system": self.system,
                   "make_vhd": self.make_vhd}
             first = dist.make(ROOT, Path(work) / "a", None, WHEN, x1=x1)
             second = dist.make(ROOT, Path(work) / "b", None, WHEN, x1=x1)
@@ -685,6 +734,254 @@ class MSXNotices(unittest.TestCase):
             self.assertIn(words, notices)
         for word in ("GRAPH", "MAGIC", "LSX-Dodgers", "LD-hdd", "Arkos"):
             self.assertNotIn(word, notices)
+
+
+class MZ2500Package(unittest.TestCase):
+    """tools/dist.py's MZ-2500 package (gather_mz2500, make with mz2500).
+    These tests use stand-ins for slc and for the D88, because building slc
+    needs slash and making the D88 needs mzd88; MZ2500Tools tests those two
+    when they are there. The rest comes from a copy of the tree, so each
+    broken copy needs no new build."""
+
+    SLC = b"\xC3" + bytes(dist.MZ_SLC_SIZE - 1)
+
+    @staticmethod
+    def make_d88(folder):
+        return b"D88:" + ",".join(sorted(folder)).encode()
+
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix="dist-mz-"))
+        self.addCleanup(shutil.rmtree, self.temp)
+        self.root = self.temp / "tree"
+        for name in ("dist", "manual", "manual-mz2500", "samples-mz2500"):
+            shutil.copytree(ROOT / name, self.root / name)
+        shutil.copy(ROOT / "LICENSE", self.root / "LICENSE")
+        self.version = dist.version(ROOT)
+
+    def gather(self, slc=None):
+        return dist.gather_mz2500(self.root, self.SLC if slc is None else slc, self.version, self.make_d88)
+
+    def stops(self, pattern, **kw):
+        with self.assertRaisesRegex(dist.DistError, pattern):
+            self.gather(**kw)
+
+    def test_contents(self):
+        files = self.gather()
+        samples = sorted(p.name for p in (ROOT / "samples-mz2500").iterdir() if p.name != "README.md")
+        top = ["CHANGES.md", "README.md", "SAMPLES.md", "THIRD_PARTY_NOTICES.md", dist.MZ_D88] + sorted(dist.MZ_LICENSES)
+        folder = ["slc"] + samples
+        manual = [f"manual/{m}.md" for m in MANUAL] + [f"manual/images/{i}" for i in IMAGES]
+        self.assertEqual(sorted(files), sorted(top + [f"SLANGIDE/{n}" for n in folder] + manual))
+        for name in ("HELLO.SL", "MZCHECK.SL", "MZMOD.SL", "MZIOCS.LIB", "NOTICE.TXT"):      # (named here)
+            self.assertIn(name, samples)
+        self.assertEqual(files["README.md"], (ROOT / "manual-mz2500/README.md").read_bytes())
+        self.assertEqual(files["SAMPLES.md"], (ROOT / "samples-mz2500/README.md").read_bytes())
+        self.assertEqual(files["THIRD_PARTY_NOTICES.md"], (ROOT / "dist/mz2500/THIRD_PARTY_NOTICES.md").read_bytes())
+        self.assertEqual(files["LICENSE-slash.txt"], (ROOT / "dist/LICENSE-slash.txt").read_bytes())
+        self.assertEqual(files["SLANGIDE/slc"], self.SLC)
+        self.assertEqual(files[dist.MZ_D88], self.make_d88(dict.fromkeys(folder)))
+        for name in samples:
+            self.assertEqual(files[f"SLANGIDE/{name}"], (ROOT / "samples-mz2500" / name).read_bytes(), name)
+
+    def test_stops_on_samples_files(self):
+        samples = self.root / "samples-mz2500"
+        self.gather()
+        for name, pattern in (("MZIOCS.LIB", r"samples-mz2500/MZIOCS\.LIB: missing \(MZ\w+\.\w+'s #INCLUDE\)"),
+                              ("NOTICE.TXT", r"samples-mz2500/NOTICE\.TXT: missing \(the libraries' notice\)")):
+            (samples / name).unlink()
+            self.stops(pattern)
+            shutil.copy(ROOT / "samples-mz2500" / name, samples / name)
+            self.gather()
+        for stray, pattern in (("MZMOD.OBJ", "not a sample, nor read by one"),
+                               ("MZMOD.M00", "not a sample, nor read by one"),
+                               ("slc", "not a sample, nor read by one"),
+                               ("Hello.SL", "not a name for the MZ-2500 disk"),
+                               ("MZGRAPHICSTEST.SL", "not a name for the MZ-2500 disk")):
+            (samples / stray).write_bytes(b"\0")
+            self.stops(rf"samples-mz2500/{re.escape(stray)}: {pattern}")
+            (samples / stray).unlink()
+        self.gather()
+
+    def test_slc(self):
+        self.stops("slc: not a slash4000 slc", slc=self.SLC[:-1])
+        self.stops("slc: not a slash4000 slc", slc=b"\0" + self.SLC[1:])
+
+    def test_stops_on_documents(self):
+        for path in ("manual-mz2500/README.md", "samples-mz2500/README.md"):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            (self.root / path).write_text(text + "\n[x](../docs/mz2500.md)\n", encoding="utf-8")
+            self.stops(rf"{re.escape(path)}: links into the repository \(\.\./docs/mz2500\.md\)")
+            shutil.copy(ROOT / path, self.root / path)
+        self.gather()
+        text = (ROOT / "manual-mz2500/README.md").read_text(encoding="utf-8")
+        (self.root / "manual-mz2500/README.md").write_text(text.replace("LICENSE-slash.txt", "slash's licence"),
+                                                           encoding="utf-8")
+        self.stops(r"README\.md does not name LICENSE-slash\.txt")
+        shutil.copy(ROOT / "manual-mz2500/README.md", self.root / "manual-mz2500/README.md")
+        (self.root / "dist/LICENSE-slash.txt").unlink()
+        self.stops(r"missing: .*dist/LICENSE-slash\.txt")
+        shutil.copy(ROOT / "dist/LICENSE-slash.txt", self.root / "dist/LICENSE-slash.txt")
+        changes = (ROOT / "dist/CHANGES.md").read_text(encoding="utf-8")
+        (self.root / "dist/CHANGES.md").write_text(changes.replace(f"## {self.version}\n", "## 0.0.0\n"),
+                                                   encoding="utf-8")
+        self.stops(rf"dist/CHANGES\.md: no section ## {re.escape(self.version)}")
+
+    def test_the_package(self):
+        (self.root / "src").mkdir()
+        shutil.copy(ROOT / "src/version.inc", self.root / "src/version.inc")
+        mz2500 = {"slc": self.SLC, "make_d88": self.make_d88}
+        first = dist.make(self.root, self.temp / "a", None, WHEN, mz2500=mz2500)
+        second = dist.make(self.root, self.temp / "b", None, WHEN, mz2500=mz2500)
+        self.assertEqual(first.name, f"SLANGIDE-MZ2500-{self.version}.zip")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        with zipfile.ZipFile(first) as package:
+            names = package.namelist()
+        for name in ("SLANGIDE/slc", "README.md", dist.MZ_D88, "LICENSE-slash.txt"):
+            self.assertIn(f"SLANGIDE-MZ2500-{self.version}/{name}", names)
+        sums = (self.temp / "a" / f"SLANGIDE-MZ2500-{self.version}.sha256").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(sums[0], f"{hashlib.sha256(first.read_bytes()).hexdigest()}  {first.name}")
+        self.assertEqual(len(sums), 1 + len(names))
+
+
+SLASH_HOME = os.environ.get("SLASH_HOME")
+MZD88 = os.environ.get("MZD88")
+
+
+class MZ2500Tools(unittest.TestCase):
+    """What the MZ-2500 package is made with: slash (SLASH_HOME) and mzd88
+    (MZD88, the path of mz2500-tools' mzd88); the tests that need them are
+    skipped without them."""
+
+    def test_mz_date(self):
+        self.assertEqual(dist.mz_date(WHEN), "2025-11-13 11:13")           # (02:13 UTC)
+        self.assertEqual(dist.mz_date(1797951600), "2026-12-23 00:00")     # (15:00 UTC the day before)
+
+    def test_notices(self):
+        notices = (ROOT / "dist/mz2500/THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        slash = (ROOT / "dist/LICENSE-slash.txt").read_text(encoding="utf-8")
+        library = (ROOT / "samples-mz2500/NOTICE.TXT").read_text(encoding="utf-8")
+        slang = (ROOT / "dist/LICENSE-SLANG.txt").read_text(encoding="utf-8")
+        self.assertIn("Copyright (c) 2026 issaUt", slash)
+        self.assertIn("Copyright (c) 2026 issaUt", library)
+        self.assertIn("Copyright (c) 2026 issaUt", notices)
+        for line in ("Copyright (c) 2022-2026 H.O SOFT / OGINO Hiroshi and contributors",):
+            self.assertIn(line, library)
+            self.assertIn(line, slang)
+            self.assertIn(line, notices)
+        for name in ("MZ_GUARD.INC", "NOTICE.TXT", "LICENSE-slash.txt", "MZIOCS.LIB"):
+            self.assertIn(name, notices)
+        for word in ("GRAPH_LIB", "LSX-Dodgers", "LD-hdd", "Arkos", "t.hara"):
+            self.assertNotIn(word, notices)
+
+    def test_check_mzd88(self):
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(dist.DistError, "needs --mzd88"):
+                dist.check_mzd88(None)
+            with self.assertRaisesRegex(dist.DistError, "needs --mzd88"):
+                dist.check_mzd88(Path(work) / "none")
+            old = Path(work) / "old"
+            old.write_text("#!/bin/sh\necho 'usage: mzd88 -add IMAGE.d88 SOURCE... [--name NAME]'\n")
+            old.chmod(0o755)
+            with self.assertRaisesRegex(dist.DistError, "takes no --date"):
+                dist.check_mzd88(old)
+            new = Path(work) / "new"
+            new.write_text("#!/bin/sh\necho 'usage: mzd88 -add IMAGE.d88 SOURCE... [--date DATE]'\n")
+            new.chmod(0o755)
+            dist.check_mzd88(new)
+            here = os.getcwd()
+            self.addCleanup(os.chdir, here)
+            os.chdir(work)
+            dist.check_mzd88(Path("./new"))         # (in this folder, not one on PATH)
+            os.chdir(here)
+
+    def test_check_slash_refuses(self):
+        with tempfile.TemporaryDirectory() as work:
+            with self.assertRaisesRegex(dist.DistError, "needs --slash or SLASH_HOME"):
+                dist.check_slash(None, ROOT)
+            guard = Path(work) / "src/sdk/native/MZ_GUARD.INC"
+            guard.parent.mkdir(parents=True)
+            guard.write_text("; another guard\n")
+            with self.assertRaisesRegex(dist.DistError, "not slash v0.31's MZ_GUARD.INC"):
+                dist.check_slash(Path(work), ROOT)
+
+    def test_main_checks_before_building(self):
+        with tempfile.TemporaryDirectory() as work, \
+                mock.patch.object(dist.subprocess, "run", side_effect=AssertionError("built")):
+            with self.assertRaisesRegex(SystemExit, "not slash v0.31's MZ_GUARD.INC"):
+                dist.main(["--host", "mz2500", "--slash", work, "--output", work])
+
+    @unittest.skipUnless(SLASH_HOME, "SLASH_HOME is not set")
+    def test_main_relative_paths(self):
+        """--slash and --mzd88 relative to the caller's folder reach the build
+        (which runs in ROOT) and mzd88 as the same files."""
+        work = Path(tempfile.mkdtemp(prefix="dist-mz-paths-")).resolve()
+        self.addCleanup(shutil.rmtree, work)
+        slash = work / "slash"
+        shutil.copytree(Path(SLASH_HOME) / "src/sdk/native", slash / "src/sdk/native")
+        shutil.copy(Path(SLASH_HOME) / "LICENSE", slash / "LICENSE")
+        mzd88 = work / "mzd88"
+        mzd88.write_text("#!/bin/sh\necho 'usage: mzd88 -add IMAGE.d88 SOURCE... [--date DATE]'\n")
+        mzd88.chmod(0o755)
+        calls = []
+
+        def run(command, **kw):
+            calls.append((command, kw))
+            if command[0] == "git":
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if command[0] == str(mzd88):
+                return subprocess.CompletedProcess(command, 0, "usage: [--date DATE]", "")
+            raise RuntimeError("built")
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(work)
+        with mock.patch.object(dist.subprocess, "run", side_effect=run), \
+                self.assertRaisesRegex(RuntimeError, "built"):
+            dist.main(["--host", "mz2500", "--slash", "slash", "--mzd88", "./mzd88",
+                       "--output", str(work / "out"), "--allow-dirty"])
+        os.chdir(here)
+        build, kw = calls[-1]
+        self.assertIn("build_mz2500.py", build[2])
+        self.assertEqual(build[build.index("--slash") + 1], str(slash))
+        self.assertEqual(kw.get("cwd"), ROOT)
+        self.assertIn([str(mzd88)], [c for c, _ in calls])
+
+    @unittest.skipUnless(SLASH_HOME, "SLASH_HOME is not set")
+    def test_slash_home(self):
+        slash = Path(SLASH_HOME)
+        self.assertEqual((slash / "LICENSE").read_bytes(), (ROOT / "dist/LICENSE-slash.txt").read_bytes())
+        dist.check_slash(slash, ROOT)
+        bad = Path(tempfile.mkdtemp(prefix="slash-"))
+        self.addCleanup(shutil.rmtree, bad)
+        shutil.copytree(slash / "src/sdk/native", bad / "src/sdk/native")
+        (bad / "LICENSE").write_text("MIT License\n\nCopyright (c) someone else\n")
+        with self.assertRaisesRegex(dist.DistError, "not dist/LICENSE-slash.txt"):
+            dist.check_slash(bad, ROOT)
+
+    @unittest.skipUnless(MZD88, "MZD88 is not set")
+    def test_mzd88_d88(self):
+        dist.check_mzd88(Path(MZD88))
+        folder = {"slc": MZ2500Package.SLC, "HELLO.SL": (ROOT / "samples-mz2500/HELLO.SL").read_bytes(),
+                  "NOTICE.TXT": (ROOT / "samples-mz2500/NOTICE.TXT").read_bytes()}
+        make = dist.mzd88_d88(Path(MZD88), WHEN)
+        with mock.patch.dict(os.environ, {"TZ": "UTC"}):
+            first = make(folder)
+        with mock.patch.dict(os.environ, {"TZ": "Asia/Tokyo"}):
+            second = make(folder)
+        self.assertEqual(first, second)
+        with tempfile.TemporaryDirectory() as work:
+            image = Path(work) / "a.d88"
+            image.write_bytes(first)
+            listing = subprocess.run([MZD88, "-list", str(image)], capture_output=True, text=True,
+                                     check=True).stdout.splitlines()
+            rows = [line.split() for line in listing[1:]]
+            self.assertEqual([r[2] for r in rows], ["slc", "HELLO.SL", "NOTICE.TXT"])
+            self.assertEqual(rows[0][1:4] + rows[0][5:7], ["OBJ", "slc", str(dist.MZ_SLC_SIZE), "4000", "4000"])
+            self.assertEqual({r[1] for r in rows[1:]}, {"BSD"})
+            self.assertEqual({" ".join(r[-2:]) for r in rows}, {"25-11-13 11:13"})
+            extracted = Path(work) / "HELLO.SL"
+            subprocess.run([MZD88, "-extract", str(image), "HELLO.SL", str(extracted)], capture_output=True,
+                           check=True)
+            self.assertEqual(extracted.read_bytes(), folder["HELLO.SL"])
 
 
 def make_fat16(folder="SLANGIDE", chain=(2,), size=2 * 1024 * 1024):

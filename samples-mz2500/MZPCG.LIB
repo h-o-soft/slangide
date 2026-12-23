@@ -1,0 +1,13 @@
+// Adapted from SLANG-compiler mz25iocs/PCG.LIB. See NOTICE.TXT.
+// 8 rows per character. SEL 1/2/3 selects blue/red/green.
+#IF MZ25_IOCS_INCLUDED==0
+#INCLUDE "MZIOCS.LIB"
+#ENDIF
+
+IOCS_SPCG8(CH,SEL,BYTE DATA[])
+VAR WORD I;
+{
+    IF ((CH>255) OR (SEL<1) OR (SEL>3)) { RETURN $00F3; }
+    FOR I=0 TO 7 { MEM[$1000+I]=DATA[I]; }
+    RETURN IOCS_ENV_CALL($68,0,SEL<<8,CH,0);
+}

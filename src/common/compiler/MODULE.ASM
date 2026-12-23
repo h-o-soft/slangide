@@ -223,6 +223,16 @@ F_MS_DATA_BIT:
  JR F_MS_BAD
 F_MS_WINDOW:                    ; 0000H-3FFFH or 8000H-DFFFH (not 4000H-5FFFH:
  LD HL,(CV_MODORG)              ; docs/pages.md)
+#IF MZ25_MOD_EMBEDDED == 1
+ ; slash4000: one execution window, backed by 32 logical pages.
+ LD A,H
+ CP 0C0H
+ JR NZ,F_MS_WINBAD
+ LD A,L
+ OR A
+ JR Z,F_MS_HOLD
+ JR F_MS_WINBAD
+#ELSE
  LD A,H
  AND 0E0H
  CP 040H
@@ -241,6 +251,7 @@ F_MS_WINDOW:                    ; 0000H-3FFFH or 8000H-DFFFH (not 4000H-5FFFH:
  JR NC,F_MS_HOLD
  LD A,E_MODLOW0
  JR F_MS_BAD
+#ENDIF
 F_MS_WINBAD:
  LD A,E_MODWIN
  JR F_MS_BAD
@@ -310,10 +321,15 @@ F_MS_STATE:                     ; the main program's output, WORK, scope
  LD (CV_MODON),A
  LD HL,(CV_MODORG)
  LD (CV_PC),HL
+#IF MZ25_MOD_EMBEDDED == 1
+ ; MZ: names remain private, storage stays in the shared WORK arena.
+ LD (CV_MODLAST),HL
+#ELSE
  LD (CV_WORK),HL
  LD (CV_MODLAST),HL
  LD HL,0
  LD (CV_WOFF),HL
+#ENDIF
  XOR A
  LD (CV_MODVAR),A
  LD (CV_MODFROZEN),A
@@ -480,12 +496,14 @@ F_MODFREEZE:
  RET NZ
  INC A
  LD (CV_MODFROZEN),A
+#IF MZ25_MOD_EMBEDDED == 0
  LD HL,(CV_MAINWORK)
  LD (CV_WORK),HL
  LD HL,(CV_MAINWOFF)
  LD (CV_WOFF),HL
  LD A,(CV_MAINVSEEN)
  LD (CV_VARSEEN),A
+#ENDIF
  RET
 
 ; Z: no code since the last VAR (CV_PC = CV_MODLAST).
@@ -535,6 +553,12 @@ F_MVD_NEXT:
  CALL C_SYMSKIP
  JR F_MVD_SYM
 F_MVD_FIT:
+#IF MZ25_MOD_EMBEDDED == 1
+ ; Keep the next declaration check anchored at the code origin.
+ LD HL,(CV_PC)
+ LD (CV_MODLAST),HL
+ RET
+#ELSE
  LD A,(CV_MODBAD)
  OR A
  JR NZ,F_MVD_SET
@@ -550,6 +574,7 @@ F_MVD_SET:
  LD HL,(CV_MODLAST)
  LD (CV_PC),HL
  RET
+#ENDIF
 F_MVD_BAD:
  LD A,E_MODVAR
  CALL F_MODVREPORT
@@ -982,7 +1007,12 @@ F_CALL_NOTALIAS:
  LD DE,S_LEN                    ; "!ZXN_MODULE": 0001H (runtime names move)
  ADD HL,DE
  LD DE,F_NAME_MODMAP
+ ; Compare the length byte and the name (!MZ_MODULE or !ZXN_MODULE).
+#IF MZ25_MOD_EMBEDDED == 1
+ LD B,11
+#ELSE
  LD B,12
+#ENDIF
 F_CALL_NAME:
  LD A,(DE)
  CP (HL)
@@ -1213,4 +1243,8 @@ F_REPORTAT:
 
 F_NAME_PAGE:     DB 4,"PAGE"
 F_NAME_RESIDENT: DB 8,"RESIDENT"
+#IF MZ25_MOD_EMBEDDED == 1
+F_NAME_MODMAP:   DB 10,"!MZ_MODULE"
+#ELSE
 F_NAME_MODMAP:   DB 11,"!ZXN_MODULE"
+#ENDIF

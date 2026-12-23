@@ -1,8 +1,8 @@
 # SLANG IDE の開発
 
-SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集・コンパイル・実行し、NEX や COM を生成する統合開発環境）をビルド・テストし、配布 ZIP を作成するための開発者向けガイドである。利用者向けドキュメントはリポジトリ最上位の `README.md`（Next / X1 の入口ページ、手動管理）および各機種向けマニュアル（`manual/README.md`、`manual-x1/README.md`）を参照する。
+SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集・コンパイル・実行し、NEX や COM を生成する統合開発環境）と、同じコンパイラを使う X1・MSX・MZ-2500 のコマンドライン版をビルド・テストし、配布 ZIP を作成するための開発者向けガイドである。利用者向けドキュメントはリポジトリ最上位の `README.md`（各機種への入口ページ、手動管理）および各機種向けマニュアル（`manual/README.md`、`manual-x1/README.md`、`manual-msx/README.md`、`manual-mz2500/README.md`）を参照する。
 
-- バージョン: `src/version.inc`（現行 0.3.0）。ライセンス: MIT（`LICENSE`、Copyright (c) 2026 OGINO Hiroshi）。
+- バージョン: `src/version.inc`（現行 0.5.0）。ライセンス: MIT（`LICENSE`、Copyright (c) 2026 OGINO Hiroshi）。
 - 利用者向けドキュメント: `manual/`（`manual/README.md` 起点）。配布 ZIP 最上位に配置する `CHANGES.md`・`THIRD_PARTY_NOTICES.md` の元ファイルは `dist/`。
 - 開発者向けドキュメント: `docs/`（メモリ配置は `docs/memory-map.md`、各コンポーネントの詳細は `docs/editor.md`、`docs/compiler.md` など）。
 
@@ -40,6 +40,7 @@ SLANG IDE（ZX Spectrum Next および X1 上で SLANG プログラムを編集�
   - 同一チェックアウトからビルドした `slangc` および `slangbuild`（`d0a2b10` は .NET 10 SDK を用い、`$SLANG_HOME` で `dotnet build -c Release` を実行する。テストは `bin/Release/net*/` の新しい方を使用する）。IDE の出力と比較する基準として用いる。環境変数 `SLANGC` で別の `slangc` を指定することもできる。
   - C コンパイラ（既定は `cc`、環境変数 `CC` で変更可能）。テスト用エミュレータ `tests/machine.c` のビルドに使用する。
 - CSpect で動作確認する場合のみ: CSpect 本体と NextZXOS の SD カードイメージ（`docs/emulator-check.md`、配置先は環境変数 `ZXN`）。
+- MZ-2500 版（`tools/build_mz2500.py`、`tools/dist.py --host mz2500`）をビルドする場合のみ: slash（[issaUt/slash-mz2500](https://github.com/issaUt/slash-mz2500) の v0.31、または `98c6e8b`）のチェックアウト。配置先を環境変数 `SLASH_HOME` で指定する。`src/sdk/native/MZ_GUARD.INC` だけを使う。配布 ZIP を作る場合は、さらに mzd88（[issaUt/mz2500-tools](https://github.com/issaUt/mz2500-tools) の `be756e3` 以降。`gcc -std=c11 -O2 mzd88.c -o mzd88` でビルドする）。テスト（`tests/test_dist.py`）は、`SLASH_HOME` と、mzd88 のパスを入れた環境変数 `MZD88` があるときだけ、それらを使う試験を実行する。
 - MSX のテスト（`tests/msx/`）を実行する場合のみ: openMSX（Ubuntu では `sudo apt install openmsx`、または環境変数 `OPENMSX`）と、`python3 tools/msx/setup.py` で取ってくる C-BIOS＋Nextor の一式（リポジトリの外の `~/.cache/slangide/msx`。`docs/msx-emulator.md`）。無い場合、MSX のテストはスキップされる。
 
 ## ビルド
@@ -65,6 +66,7 @@ AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/bu
 - ターゲット一覧は `targets/targets.json` で管理する（`docs/compiler.md` の「処理の流れ」0 番を参照）。
 - X1 版: `src/x1/`（`layout.inc`、`kernel/`、`demo/`、`host/kapi_host.inc`）。`python3 tools/build.py --host x1` で `build/x1/SLANGIDE.COM` と `SLANGIDE.DAT` を生成する。テストは `tests/x1/`（X1 用テストエミュレータ `x1machine.c`）。詳細は `docs/x1.md`。
 - MSX-DOS 2／Nextor 版コマンドラインコンパイラ: `src/msx/`（`layout.inc`、`kernel/`、`host/`、`compiler/CMX.ASM`）。`python3 tools/build.py --host msx` で `build/msx/SLANG.COM` と `SLANG.DAT` を生成する。slang の `msx2` が実行部を 0100H のまま実行する形式でない場合（`113ceb1` より古い）と、MSX2 の VDP の関数（`libmsx_vdp.asm`、`VDP_BLOAD`）が無い場合（`7e19ea6` より古い。`no VDP_CIRCLE: the runtime is older than SLANG-compiler 7e19ea6`）、終了時に R#8 を戻さない場合（`10259ca` より古い。`no VDPR8: the runtime is older than SLANG-compiler 10259ca`）、終了時にキーバッファを空にしない場合（`d0a2b10` より古い。`MSX2RESTORE leaves the key buffer: the runtime is older than SLANG-compiler d0a2b10`）は停止する。テストは `tests/msx/test_msx_cli.py`（MSX-DOS 2 のテスト用エミュレータ `msxmachine.c`）と `tests/msx/test_msx_emu.py` の M6〜M9。詳細は `docs/msx.md`。
+- MZ-2500（slash）版コマンドラインコンパイラ `slc`（issaUt さん作）: `src/mz2500/`（`layout.inc`、`KERNEL.ASM` ほか、`host/`）。X1 のコマンドライン版のコンパイラを共有する。`SLASH_HOME=... python3 tools/build_mz2500.py` で `build/mz2500/slc` を生成する。生成対象は SLANG-compiler の `mz25slash`。PC にはテスト用の MZ-2500 エミュレータが無く、動作の確認は MZ-2500（実機・エミュレータ）で行う。`tests/mz2500_*.py` はその試験の入力を作る・結果を検査するスクリプト。詳細は `docs/mz2500.md`。
 
 ## リファクタリング時のバイナリ一致検証
 
@@ -99,7 +101,7 @@ SLANGIDE_IMAGE_LOG=$PWD/build/before-images.jsonl python3 -B -m unittest discove
 
 ## 配布 ZIP の作成
 
-Next 用（既定）、X1 用（`--host x1`）、MSX 用（`--host msx`）の 3 種類を生成できる。
+Next 用（既定）、X1 用（`--host x1`）、MSX 用（`--host msx`）、MZ-2500 用（`--host mz2500`）の 4 種類を生成できる。
 
 ```sh
 AILZ80ASM=/path/to/AILZ80ASM SLANG_HOME=/path/to/SLANG-compiler python3 tools/dist.py
@@ -128,12 +130,14 @@ AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host x1 --ldsys ldsys_164.z
 - 外部依存ファイル（リポジトリには含めない）:
   - `ldsys_164.zip`（[tablacus/LSX-Dodgers](https://github.com/tablacus/LSX-Dodgers) 1.64 の Release。展開済みの `ldsys.d88` でも可。1.63 の `ldsys_163.zip`・1.62c の `dsys_162c.zip` は非対応）。`ldsys.d88` の SHA-256 が `tools/dist.py` の `LDSYS_SHA256` と一致しない場合は停止する。
   - LD-hdd の `ldhdd.py`（[ho-ogino/LD-hdd](https://github.com/ho-ogino/LD-hdd) の `ld-hddboot/`）。VHD イメージの生成に使用する。
-- 出力先: `build/dist/SLANGIDE-X1-<バージョン>.zip` および `.sha256`。X1 用ビルド中間物は `build/dist/build-x1/` に置かれる。
-- 収録内容: `README.md`（`manual-x1/README.md` をそのまま配置）、`CHANGES.md`、`THIRD_PARTY_NOTICES.md`（`dist/x1/`）、`SAMPLES.md`（`samples-x1/README.md`）、ライセンスファイル 6 種（`dist/x1/notices.txt`）、`SLANGIDE/`（COM・DAT・`.LIB` 8 ファイル・`samples-x1/` のサンプル）、`manual/`（共通操作の参照先となる Next マニュアル）、`SLANGIDE.D88`、`SLANGIDE.VHD`（`docs/x1.md` の「配布」を参照）。
+- 出力先: `build/dist/SLANGIDE-X1-<バージョン>.zip` および `.sha256`。X1 用ビルド中間物は `build/dist/build-x1/`、コマンドライン版（`--host x1cli`）のビルド中間物は `build/dist/build-x1cli/` に置かれる。
+- 収録内容: `README.md`（`manual-x1/README.md` をそのまま配置）、`CHANGES.md`、`THIRD_PARTY_NOTICES.md`（`dist/x1/`）、`SAMPLES.md`（`samples-x1/README.md`）、ライセンスファイル 6 種（`dist/x1/notices.txt`）、`SLANGIDE/`（IDE の COM・DAT、コマンドライン版の `SLANG.COM`・`SLANG.DAT`、`.LIB` 8 ファイル、`samples-x1/` のサンプル）、`manual/`（共通操作の参照先となる Next マニュアル）、`SLANGIDE.D88`、`SLANG.D88`、`SLANGIDE.VHD`（`docs/x1.md` の「配布」、`SLANG.D88` は `docs/x1cli.md` の「配布」を参照）。
 - X1 固有のチェック項目（Next 共通項目に加えて以下を検証し、不備があれば停止する）:
   - `.LIB` が `SLANGIDE.DAT` 内のパッケージと一致しない、または DAT のバージョンが一致しない
   - システムディスクに `X1_D88_SYSTEM` が含まれていない
   - D88 イメージに `X1_D88_SAMPLES` まで収まりきらない
+  - `SLANG.D88` に `X1_CLI_D88_LEFT_OUT` 以外のサンプルまで収まりきらない、または空きが `X1_CLI_D88_ROOM`（32KB）を下回る
+  - `SLANG.DAT` のバージョンが一致しない
   - `ldhdd.py` の実行が失敗した
 - VHD は `ldhdd.py` の実行後に `\SLANGIDE` フォルダを 4 クラスタへ拡張する（`grow_folder`。理由は `docs/x1.md` の「配布」を参照）。
 - VHD は `ldhdd.py` が生成するため、同一コミットから作成しても完全に同一バイト列になるとは限らない（それ以外のファイルは再現性がある）。
@@ -153,6 +157,26 @@ AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host msx
   - サンプルが `#INCLUDE` するファイルや `MSX_SAMPLE_DATA` が `samples-msx/` に無い、サンプルでもサンプルが読むファイルでもないファイルがある、名前が MSX-DOS の 8.3 の大文字でない、`SLANG.COM`・`SLANG.DAT` と同じ名前がある
   - `dist/msx/notices.txt` のファイルが ZIP に無い、または README・`THIRD_PARTY_NOTICES.md` に名前が無い
 
+### MZ-2500 用配布 ZIP
+
+```sh
+AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host mz2500 --slash /path/to/slash-mz2500 --mzd88 /path/to/mzd88
+```
+
+- 外部依存（リポジトリには含めない）:
+  - slash のチェックアウト（`--slash`、省略時は環境変数 `SLASH_HOME`）。`src/sdk/native/MZ_GUARD.INC` の SHA-256 が `tools/dist.py` の `SLASH_MZ_GUARD_SHA256`（v0.31 の物。`98c6e8b` も同じ）と、`LICENSE` が `dist/LICENSE-slash.txt` と一致しない場合は、ビルドの前に停止する。
+  - mzd88（`--mzd88`。mz2500-tools の `be756e3` 以降）。`--date` を受け付けない古い mzd88 では停止する。
+- 出力先: `build/dist/SLANGIDE-MZ2500-<バージョン>.zip` および `.sha256`。`slc` のビルド中間物（`tools/build_mz2500.py` の出力）は `build/dist/build-mz2500/` に置かれる。
+- 収録内容: `README.md`（`manual-mz2500/README.md` をそのまま配置）、`SAMPLES.md`（`samples-mz2500/README.md`）、`CHANGES.md`、`THIRD_PARTY_NOTICES.md`（`dist/mz2500/`）、ライセンスファイル 4 種（`dist/mz2500/notices.txt`。slash の LICENSE は `LICENSE-slash.txt`）、`SLANGIDE/`（`slc`・`samples-mz2500/` のサンプル・サンプルが `#INCLUDE` するライブラリ・`MZ_SAMPLE_DATA` の `NOTICE.TXT`）、`SLANG.D88`、`manual/`（言語の説明の参照先となる Next マニュアル）。
+- `SLANG.D88` は mzd88 で作る 2DD の slash のデータディスク。`slc` を OBJ（ロード・実行 4000H）、ほかを BSD として、`slc` の次に名前の順に入れる。ビルド済みの OBJ は入れない。`slc` は、出力先に同じ名前のファイルがあると止まるからである。各ファイルの日時は、コミットの日時（日本時間、分まで）を `--date` で与えるので、同じコミットからは同じバイト列になる。
+- `slc` は版の番号を持たない（版を上げても `slc` のバイト列は変わらない）。ZIP の名前と `CHANGES.md` が版を表す。
+- MZ-2500 固有のチェック項目（以下のいずれかに該当するとエラーで停止する）:
+  - `manual-mz2500/README.md`・`samples-mz2500/README.md` にリポジトリ内へのリンクがある
+  - `slc` が 49,152 バイトの slash4000 の形（先頭が JP）でない
+  - サンプル・ライブラリが `#INCLUDE` するファイルや `NOTICE.TXT` が `samples-mz2500/` に無い、サンプルでもサンプルが読むファイルでもないファイルがある、名前が 16 バイト以内の大文字でない
+  - `dist/mz2500/notices.txt` のファイルが ZIP に無い、または README・`THIRD_PARTY_NOTICES.md` に名前が無い
+  - mzd88 が失敗した、または作った D88 の一覧にファイルが無い
+
 ### バージョン更新とリリース手順
 
 1. `src/version.inc` の `DB "n.n.n"` を更新する（起動画面のタイトルと配布 ZIP 名に反映される）。
@@ -163,7 +187,7 @@ AILZ80ASM=... SLANG_HOME=... python3 tools/dist.py --host msx
 
 ### 最上位の README.md と README.en.md
 
-- リポジトリ最上位の `README.md` と `README.en.md` は、Next と X1 の 2 機種への入口ページとして手動で管理し、各機種向けマニュアル（`manual/README*.md`、`manual-x1/README.md`）へ誘導する。
+- リポジトリ最上位の `README.md` と `README.en.md` は、Next・X1・MSX・MZ-2500 の 4 機種への入口ページとして手動で管理し、各機種向けマニュアル（`manual/README*.md`、`manual-x1/README.md`、`manual-msx/README.md`、`manual-mz2500/README.md`）へ誘導する。
 - Next 用配布 ZIP 最上位の README は、`manual/README*.md` からリンク先に `manual/` を付加して自動生成する。
 - 日本語版と英語版は常に同時に更新する。最上位 2 ファイルの構造一致およびリポジトリ内リンクの有効性は `tests/test_dist.py` が検証する。`manual/` の日英 2 ファイルは見出し構成・表の行数・コードブロック・リンク先・スクリーンショット参照先・`【URL 未定】` の件数が一致しない場合 `tools/dist.py` がエラーで停止する。その他のマニュアルページは現時点で日本語のみ提供している（英語版 README にその旨を明記）。
 
